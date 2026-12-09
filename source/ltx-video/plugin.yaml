@@ -1,0 +1,27 @@
+name: ltx-video
+version: 0.1.0
+description: Local text/image-to-video with LTX 2.5 through the LTX Desktop backend on this machine. No cloud calls.
+author: gary3207
+license: MIT
+kind: standalone
+provides_tools:
+  - ltx_video
+provides_hooks: []
+config_schema:
+  url:
+    type: str
+    default: "http://127.0.0.1:41954"
+    description: "LTX Desktop backend (ltx2_server.py) base URL"
+  token_file:
+    type: str
+    default: "~/.hermes/local-ai/ltx-token"
+    description: "File holding the backend's LTX_AUTH_TOKEN"
+  backend_script:
+    type: str
+    default: ""
+    description: "Script run as '<script> start|stop' to start/stop the backend; empty = start it yourself"
+  wait_s:
+    type: int
+    default: 360
+    description: "Seconds generate waits before returning status=running (Hermes' tool deadline is 420s)"
+tags: [ltx, video, local, media]
