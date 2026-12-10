@@ -1,0 +1,42 @@
+<style>
+  .lv { font-size: 13px; color: var(--foreground); max-width: 640px; }
+  .lv h3 { margin: 0 0 4px; font-size: 15px; }
+  .lv .muted { color: var(--muted-foreground); }
+  .lv label { display: grid; grid-template-columns: 110px 1fr; gap: 10px; align-items: center; margin: 6px 0; }
+  .lv textarea, .lv select { padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+  .lv textarea { width: 100%; min-height: 64px; box-sizing: border-box; resize: vertical; }
+  .lv button { margin-top: 8px; padding: 6px 18px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--card); cursor: pointer; font-weight: 600; }
+  .lv button:disabled { opacity: .5; cursor: default; }
+</style>
+<div class="lv">
+  <h3>🎬 LTX 영상 옵션</h3>
+  <div class="muted">프롬프트에 없던 값은 기본값으로 채워져 있습니다. 바꾸고 Proceed를 누르세요.</div>
+  <label>프롬프트 <textarea id="prompt"></textarea></label>
+  <label>해상도 <select id="resolution"></select></label>
+  <label>길이(초) <select id="duration"></select></label>
+  <label>화면 비율 <select id="aspectRatio"></select></label>
+  <label>프레임(fps) <select id="fps"></select></label>
+  <label>오디오 <select id="audio"><option value="true">켬</option><option value="false">끔</option></select></label>
+  <button id="go">Proceed</button>
+</div>
+<script>
+(() => {
+  const DATA = __DATA__;
+  const $ = id => document.getElementById(id);
+  $("prompt").value = DATA.values.prompt;
+  for (const k of ["resolution", "duration", "aspectRatio", "fps"]) {
+    $(k).innerHTML = DATA.options[k].map(o => `<option value="${o}">${o}</option>`).join("");
+    $(k).value = String(DATA.values[k]);
+  }
+  $("audio").value = String(DATA.values.audio);
+  $("go").addEventListener("click", e => {
+    const prompt = $("prompt").value.trim();
+    if (!prompt) { alert("프롬프트를 입력하세요."); return; }
+    const num = k => Number($(k).value);
+    const out = { prompt, resolution: $("resolution").value, duration: num("duration"),
+                  aspectRatio: $("aspectRatio").value, fps: num("fps"), audio: $("audio").value === "true" };
+    e.target.disabled = true; e.target.textContent = "생성 요청 중…";
+    window.hermes.send("ltx-video generate " + JSON.stringify(out));
+  });
+})();
+</script>

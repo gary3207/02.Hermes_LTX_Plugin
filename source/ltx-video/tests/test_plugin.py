@@ -75,7 +75,8 @@ class PluginTest(unittest.TestCase):
     def test_generate_complete_sends_defaults_and_token(self):
         r = self.run_tool(action="generate", prompt="a cat", duration=3, fps=None)
         self.assertEqual(r, {"status": "complete", "video_path": "/tmp/a.mp4", "media": "MEDIA:/tmp/a.mp4"})
-        self.assertEqual(STATE["bodies"], [{"resolution": "540p", "audio": True, "prompt": "a cat", "duration": 3}])
+        self.assertEqual(STATE["bodies"], [{"resolution": "540p", "audio": True, "prompt": "a cat", "duration": 3,
+                                            "aspectRatio": "16:9", "fps": 24}])
         self.assertTrue(all(a == "Bearer secret" for a in STATE["auth"]))
 
     def test_generate_timeout_returns_running_then_status_completes(self):
@@ -107,6 +108,34 @@ class PluginTest(unittest.TestCase):
         plugin._ctx.settings["backend_script"] = str(script)
         with unittest.mock.patch.dict("os.environ", {"PYTHONPATH": "/hermes/site-packages"}):
             self.assertEqual(self.run_tool(action="stop")["log"], "stop PP=none\n")
+
+    def test_settings_defaults_apply_to_generate(self):
+        plugin._ctx.settings.update(default_resolution="720p", default_audio=False)
+        self.run_tool(action="generate", prompt="x", fps=48)
+        body = STATE["bodies"][0]
+        self.assertEqual((body["resolution"], body["audio"], body["fps"], body["duration"]), ("720p", False, 48, 5))
+
+    def test_form_prefills_defaults_and_named_options(self):
+        with tempfile.TemporaryDirectory() as home, unittest.mock.patch.dict("os.environ", {"HERMES_HOME": home}):
+            r = self.run_tool(action="form", prompt="a </script> cat", duration=8)
+            html = Path(r["path"]).read_text(encoding="utf-8")
+        self.assertEqual(r["show"], f'::preview{{file="{r["path"]}"}}')
+        self.assertEqual((r["values"]["duration"], r["values"]["resolution"]), (8, "540p"))
+        self.assertIn("window.hermes.send(\"ltx-video generate \"", html)
+        self.assertNotIn("__DATA__", html)
+        self.assertNotIn("a </script> cat", html)  # would close the inline script
+
+    def test_form_keeps_old_forms_up_to_20(self):
+        with tempfile.TemporaryDirectory() as home, unittest.mock.patch.dict("os.environ", {"HERMES_HOME": home}):
+            for _ in range(22):
+                self.run_tool(action="form", prompt="x")
+            self.assertEqual(len(list(Path(home, "ltx-video").glob("form-*.html"))), 20)
+
+    def test_form_offers_a_configured_default_outside_the_list(self):
+        plugin._ctx.settings["default_resolution"] = "2160p"
+        with tempfile.TemporaryDirectory() as home, unittest.mock.patch.dict("os.environ", {"HERMES_HOME": home}):
+            html = Path(self.run_tool(action="form", prompt="x")["path"]).read_text(encoding="utf-8")
+        self.assertIn('"540p", "720p", "1080p", "2160p"', html)
 
 
 if __name__ == "__main__":

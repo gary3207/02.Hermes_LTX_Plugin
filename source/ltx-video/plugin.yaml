@@ -1,5 +1,5 @@
 name: ltx-video
-version: 0.1.0
+version: 0.2.0
 description: Local text/image-to-video with LTX 2.5 through the LTX Desktop backend on this machine. No cloud calls.
 author: gary3207
 license: MIT
@@ -24,4 +24,21 @@ config_schema:
     type: int
     default: 360
     description: "Seconds generate waits before returning status=running (Hermes' tool deadline is 420s)"
+  default_resolution:
+    type: str
+    default: "540p"
+    description: "Used when the request names no resolution"
+  default_duration:
+    type: int
+    default: 5
+    description: "Seconds, used when the request names no length"
+  default_aspect_ratio:
+    type: str
+    default: "16:9"
+  default_fps:
+    type: int
+    default: 24
+  default_audio:
+    type: bool
+    default: true
 tags: [ltx, video, local, media]

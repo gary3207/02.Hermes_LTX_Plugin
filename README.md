@@ -11,11 +11,14 @@ One tool, `ltx_video` (toolset `ltx_video`):
 
 | action | does |
 |---|---|
-| `generate` | Starts the backend if it is down (via `backend_script start`), then `POST /api/generate`. Returns `video_path` and a `MEDIA:` line the Hermes desktop renders inline. Defaults: 540p, audio on, 5 s. |
+| `form` | Desktop only. Writes an options form (prompt, resolution, length, aspect ratio, fps, audio) pre-filled with the defaults and any option the user already named, and returns a `::preview` line. **Proceed** sends the chosen values back as a hidden turn (`ltx-video generate {json}`), and the model then calls `generate`. |
+| `generate` | Starts the backend if it is down (via `backend_script start`), then `POST /api/generate`. Returns `video_path` and a `MEDIA:` line the Hermes desktop renders inline. Options not given use the defaults below. |
 | `status` | Reads `/api/generation/progress`. Use it when `generate` returned `status: running` (Hermes caps one tool call at 420 s, so long clips finish in the background). |
 | `stop` | Runs `backend_script stop` to free GPU memory. |
 
-Other request fields (`duration`, `resolution`, `aspectRatio`, `fps`, `cameraMotion`, `imagePath`, `lastImagePath`, `seed`,
+The bundled skill `ltx-video:ltx-video` tells the model: options named in the request → `generate` directly; none named → show the form first. On surfaces without widgets (messaging, CLI) it generates with the defaults. The form-first rule is a skill instruction, not enforced by the tool.
+
+Other request fields (`resolution`, `duration`, `aspectRatio`, `fps`, `audio`, `cameraMotion`, `imagePath`, `lastImagePath`, `seed`,
 `model`) are passed to the backend unchanged; the backend validates them.
 
 ## Requirements
@@ -29,7 +32,7 @@ Other request fields (`duration`, `resolution`, `aspectRatio`, `fps`, `cameraMot
 ## Install
 
 ```bash
-cp -r source/ltx-video ~/.hermes/plugins/ltx-video && rm -rf ~/.hermes/plugins/ltx-video/tests
+rsync -a --exclude tests --exclude __pycache__ source/ltx-video/ ~/.hermes/plugins/ltx-video/
 hermes plugins enable ltx-video
 hermes config set plugins.entries.ltx-video.settings.backend_script /path/to/ltx-backend.sh
 ```
@@ -42,6 +45,7 @@ Settings (`plugins.entries.ltx-video.settings.*`):
 | `token_file` | `~/.hermes/local-ai/ltx-token` |
 | `backend_script` | empty (start the backend yourself) |
 | `wait_s` | `360` — seconds `generate` waits before returning `running` |
+| `default_resolution` / `default_duration` / `default_aspect_ratio` / `default_fps` / `default_audio` | `540p` / `5` / `16:9` / `24` / `true` — used when the request names no value; they are also the form's initial values |
 
 Restart Hermes (or start a new session) so the tool appears. Then ask: *"Make a 5-second video of a paper boat on a pond at sunrise."*
 

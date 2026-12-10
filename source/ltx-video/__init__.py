@@ -2,12 +2,21 @@
 import json
 import os
 import subprocess
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 DEFAULTS = {"url": "http://127.0.0.1:41954", "token_file": "~/.hermes/local-ai/ltx-token",
-            "backend_script": "", "wait_s": 360}
+            "backend_script": "", "wait_s": 360,
+            "default_resolution": "540p", "default_duration": 5, "default_aspect_ratio": "16:9",
+            "default_fps": 24, "default_audio": True}
+# request field -> plugin setting that supplies its value when the user named none
+GEN_DEFAULTS = {"resolution": "default_resolution", "duration": "default_duration",
+                "aspectRatio": "default_aspect_ratio", "fps": "default_fps", "audio": "default_audio"}
+# choices shown in the form; a configured default outside the list is appended
+FORM_OPTIONS = {"resolution": ["540p", "720p", "1080p"], "duration": [2, 3, 4, 5, 6, 8, 10],
+                "aspectRatio": ["16:9", "9:16", "1:1", "4:3", "3:2", "21:9", "4:5"], "fps": [24, 25, 48, 50]}
 # Request fields passed to POST /api/generate as-is; the backend (pydantic, strict) validates them.
 GEN_FIELDS = ("prompt", "duration", "resolution", "aspectRatio", "fps", "audio", "model",
               "cameraMotion", "imagePath", "lastImagePath", "seed")
@@ -20,9 +29,12 @@ SCHEMA = {
         "(starts the backend if needed; ~90s for 5s@540p). If it returns status=running, call action=status "
         "until complete. On complete, put the returned `media` line alone on its own line so the video shows. "
         "action=stop shuts the backend down (frees GPU memory and the media lock) when the user is done. "
+        "Unset duration/resolution/aspectRatio/fps/audio use the plugin defaults. action=form (desktop, user named no "
+        "options) writes an options form and returns a `show` ::preview line to put alone on its own line; the user's "
+        "Proceed click arrives as a hidden turn 'ltx-video generate {json}'. "
         "Write the prompt in English, describing scene, subject, motion and camera."),
     "parameters": {"type": "object", "properties": {
-        "action": {"type": "string", "enum": ["generate", "status", "stop"]},
+        "action": {"type": "string", "enum": ["generate", "form", "status", "stop"]},
         "prompt": {"type": "string"},
         "duration": {"type": "integer", "enum": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20],
                      "description": "seconds, default 5"},
@@ -91,7 +103,7 @@ def _generate(args):
                         url=_cfg("url"), token_file=_cfg("token_file"))
         if not _up():
             return _out(error="LTX backend did not come up", log=log)
-    body = {"resolution": "540p", "audio": True}
+    body = {k: v for k, v in _values(args).items() if k != "prompt" or v}
     body.update({k: args[k] for k in GEN_FIELDS if args.get(k) is not None})
     try:
         resp = _call("POST", "/api/generate", body, timeout=float(_cfg("wait_s")))
@@ -102,6 +114,29 @@ def _generate(args):
     if resp.get("status") == "complete":
         return _done(resp.get("video_path"))
     return _out(**resp)
+
+
+def _values(args):
+    """Option values for generate/form: what the user named, else the plugin defaults."""
+    vals = {k: _cfg(s) for k, s in GEN_DEFAULTS.items()}
+    vals.update({k: args[k] for k in GEN_DEFAULTS if args.get(k) is not None})
+    vals["prompt"] = str(args.get("prompt") or "")
+    return vals
+
+
+def _form(args):
+    values = _values(args)
+    options = {k: o if values[k] in o else o + [values[k]] for k, o in FORM_OPTIONS.items()}
+    # "</" would end the inline <script>; \/ is the same character in JSON.
+    data = json.dumps({"values": values, "options": options}, ensure_ascii=False).replace("</", "<\\/")
+    html = (Path(__file__).parent / "form.html").read_text(encoding="utf-8").replace("__DATA__", data)
+    folder = Path(os.environ.get("HERMES_HOME") or "~/.hermes").expanduser() / "ltx-video"
+    folder.mkdir(parents=True, exist_ok=True)
+    out = folder / f"form-{time.time_ns()}.html"  # new name per call: an older widget keeps its own values
+    out.write_text(html, encoding="utf-8")
+    for old in sorted(folder.glob("form-*.html"))[:-20]:  # shortcut: keeps the newest 20, no per-session cleanup
+        old.unlink(missing_ok=True)
+    return _out(path=str(out), show=f'::preview{{file="{out.as_posix()}"}}', values=values)
 
 
 def _status():
@@ -125,6 +160,8 @@ def _handler(args, **_):
     try:
         if action == "generate":
             return _generate(args)
+        if action == "form":
+            return _form(args)
         if action == "status":
             return _status()
         if action == "stop":
@@ -141,3 +178,5 @@ def register(ctx):
     _ctx = ctx
     ctx.register_tool(name="ltx_video", toolset="ltx_video", schema=SCHEMA, handler=_handler,
                       emoji="🎬", description="Local LTX 2.5 video generation")
+    ctx.register_skill("ltx-video", Path(__file__).parent / "skills" / "ltx-video" / "SKILL.md",
+                       description="Use when the user asks for a local video from a prompt (LTX).")
