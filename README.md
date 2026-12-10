@@ -52,7 +52,7 @@ Restart Hermes (or start a new session) so the tool appears. Then ask: *"Make a 
 ## Test
 
 ```bash
-python3 -m unittest discover -s source/ltx-video/tests   # Python 3.10+, fake backend, no GPU
+python3 -m unittest discover -s source/ltx-video/tests   # Python 3.9+, fake backend, no GPU
 ```
 
 ## License

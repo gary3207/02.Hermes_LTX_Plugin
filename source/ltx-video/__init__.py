@@ -1,6 +1,7 @@
 """ltx-video: local LTX 2.5 video generation via the LTX Desktop backend (ltx2_server.py)."""
 import json
 import os
+import socket
 import subprocess
 import time
 import urllib.error
@@ -107,7 +108,7 @@ def _generate(args):
     body.update({k: args[k] for k in GEN_FIELDS if args.get(k) is not None})
     try:
         resp = _call("POST", "/api/generate", body, timeout=float(_cfg("wait_s")))
-    except TimeoutError:  # the backend keeps generating after the client gives up
+    except (TimeoutError, socket.timeout):  # socket.timeout is not TimeoutError before 3.10; the backend keeps generating after the client gives up
         return _out(status="running", hint="call ltx_video action=status until complete")
     except urllib.error.HTTPError as e:
         return _out(error=f"HTTP {e.code}", detail=e.read().decode(errors="replace")[:1500])

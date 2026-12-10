@@ -5,6 +5,7 @@
   .lv label { display: grid; grid-template-columns: 110px 1fr; gap: 10px; align-items: center; margin: 6px 0; }
   .lv textarea, .lv select { padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: inherit; font: inherit; }
   .lv textarea { width: 100%; min-height: 64px; box-sizing: border-box; resize: vertical; }
+  .lv option { background: var(--card); color: var(--foreground); } /* shortcut: native dropdown ignores inherited color, upgrade if theme adds a dropdown component */
   .lv button { margin-top: 8px; padding: 6px 18px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--card); cursor: pointer; font-weight: 600; }
   .lv button:disabled { opacity: .5; cursor: default; }
 </style>
