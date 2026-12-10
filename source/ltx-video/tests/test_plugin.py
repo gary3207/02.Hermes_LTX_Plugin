@@ -67,6 +67,11 @@ class PluginTest(unittest.TestCase):
 
     def setUp(self):
         STATE.update(delay=0, bodies=[], auth=[])
+        home = tempfile.TemporaryDirectory()  # last.json must not leak between tests or into ~/.hermes
+        self.addCleanup(home.cleanup)
+        patcher = unittest.mock.patch.dict("os.environ", {"HERMES_HOME": home.name})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         plugin._ctx = Ctx(url=f"http://127.0.0.1:{self.server.server_port}", token_file=str(self.token), wait_s=2)
 
     def run_tool(self, **args):
@@ -136,6 +141,18 @@ class PluginTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home, unittest.mock.patch.dict("os.environ", {"HERMES_HOME": home}):
             html = Path(self.run_tool(action="form", prompt="x")["path"]).read_text(encoding="utf-8")
         self.assertIn('"540p", "720p", "1080p", "2160p"', html)
+
+    def test_last_used_options_prefill_form_and_next_generate(self):
+        self.run_tool(action="generate", prompt="x", resolution="720p", duration=8, audio=False)
+        self.assertEqual(self.run_tool(action="form", prompt="y")["values"],
+                         {"resolution": "720p", "duration": 8, "aspectRatio": "16:9", "fps": 24, "audio": False, "prompt": "y"})
+        self.run_tool(action="generate", prompt="z", fps=48)
+        body = STATE["bodies"][-1]
+        self.assertEqual((body["resolution"], body["duration"], body["audio"], body["fps"]), ("720p", 8, False, 48))
+
+    def test_rejected_generate_is_not_remembered(self):
+        self.run_tool(action="generate", prompt="x", resolution="bad")
+        self.assertEqual(self.run_tool(action="form", prompt="y")["values"]["resolution"], "540p")
 
 
 if __name__ == "__main__":

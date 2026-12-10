@@ -57,6 +57,23 @@ def _cfg(key):
     return DEFAULTS[key] if value in (None, "") else value
 
 
+def _store():
+    return Path(os.environ.get("HERMES_HOME") or "~/.hermes").expanduser() / "ltx-video"
+
+
+def _last():
+    try:
+        return json.loads((_store() / "last.json").read_text())
+    except (OSError, ValueError):  # first run or unreadable file: fall back to the settings defaults
+        return {}
+
+
+def _remember(body):
+    """Keep the options of the latest generate so the form and later requests start from them."""
+    _store().mkdir(parents=True, exist_ok=True)
+    (_store() / "last.json").write_text(json.dumps({k: body[k] for k in GEN_DEFAULTS if k in body}))
+
+
 def _out(**kw):
     return json.dumps(kw, ensure_ascii=False)
 
@@ -109,17 +126,20 @@ def _generate(args):
     try:
         resp = _call("POST", "/api/generate", body, timeout=float(_cfg("wait_s")))
     except (TimeoutError, socket.timeout):  # socket.timeout is not TimeoutError before 3.10; the backend keeps generating after the client gives up
+        _remember(body)
         return _out(status="running", hint="call ltx_video action=status until complete")
     except urllib.error.HTTPError as e:
         return _out(error=f"HTTP {e.code}", detail=e.read().decode(errors="replace")[:1500])
+    _remember(body)
     if resp.get("status") == "complete":
         return _done(resp.get("video_path"))
     return _out(**resp)
 
 
 def _values(args):
-    """Option values for generate/form: what the user named, else the plugin defaults."""
+    """Option values for generate/form: what the user named, else the last used, else the plugin defaults."""
     vals = {k: _cfg(s) for k, s in GEN_DEFAULTS.items()}
+    vals.update({k: v for k, v in _last().items() if k in GEN_DEFAULTS})
     vals.update({k: args[k] for k in GEN_DEFAULTS if args.get(k) is not None})
     vals["prompt"] = str(args.get("prompt") or "")
     return vals
@@ -131,7 +151,7 @@ def _form(args):
     # "</" would end the inline <script>; \/ is the same character in JSON.
     data = json.dumps({"values": values, "options": options}, ensure_ascii=False).replace("</", "<\\/")
     html = (Path(__file__).parent / "form.html").read_text(encoding="utf-8").replace("__DATA__", data)
-    folder = Path(os.environ.get("HERMES_HOME") or "~/.hermes").expanduser() / "ltx-video"
+    folder = _store()
     folder.mkdir(parents=True, exist_ok=True)
     out = folder / f"form-{time.time_ns()}.html"  # new name per call: an older widget keeps its own values
     out.write_text(html, encoding="utf-8")

@@ -45,7 +45,9 @@ Settings (`plugins.entries.ltx-video.settings.*`):
 | `token_file` | `~/.hermes/local-ai/ltx-token` |
 | `backend_script` | empty (start the backend yourself) |
 | `wait_s` | `360` — seconds `generate` waits before returning `running` |
-| `default_resolution` / `default_duration` / `default_aspect_ratio` / `default_fps` / `default_audio` | `540p` / `5` / `16:9` / `24` / `true` — used when the request names no value; they are also the form's initial values |
+| `default_resolution` / `default_duration` / `default_aspect_ratio` / `default_fps` / `default_audio` | `540p` / `5` / `16:9` / `24` / `true` — used when the request names no value and nothing has been generated yet; they are also the form's first initial values |
+
+The options of the latest `generate` (resolution, length, aspect ratio, fps, audio) are saved in `$HERMES_HOME/ltx-video/last.json`. The form and later requests start from them; options named in a request still win. Delete the file to go back to the defaults.
 
 Restart Hermes (or start a new session) so the tool appears. Then ask: *"Make a 5-second video of a paper boat on a pond at sunrise."*
 
