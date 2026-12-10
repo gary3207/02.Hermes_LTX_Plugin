@@ -1,0 +1,235 @@
+# 02.Hermes_LTX_Plugin
+
+[English](README.md) · **한국어**
+
+Hermes Agent 플러그인 **`ltx-video`**: 채팅 프롬프트로 LTX 2.5(Lightricks) 영상을 **로컬에서** 만듭니다.
+[LTX Desktop](https://github.com/Lightricks/LTX-Desktop)의 백엔드(`backend/ltx2_server.py`)를 사용하며, 데이터가 컴퓨터 밖으로 나가지 않습니다.
+
+Mac Studio(M5 Ultra, 512GB)에서 테스트했습니다. 5초, 540p(1024×576, 24fps, 오디오 포함) 영상에 약 90초가 걸립니다.
+
+## 목차
+
+1. [동작 방식](#동작-방식)
+2. [요구 사항](#요구-사항)
+3. [1단계 – LTX 백엔드 준비](#1단계--ltx-백엔드-준비)
+4. [2단계 – 시작/종료 스크립트 작성](#2단계--시작종료-스크립트-작성)
+5. [3단계 – 플러그인 설치](#3단계--플러그인-설치)
+6. [사용법](#사용법)
+7. [도구 레퍼런스](#도구-레퍼런스)
+8. [설정](#설정)
+9. [옵션 기억](#옵션-기억)
+10. [선택: 유휴 시 백엔드 자동 종료](#선택-유휴-시-백엔드-자동-종료)
+11. [문제 해결](#문제-해결)
+12. [테스트](#테스트)
+13. [라이선스](#라이선스)
+
+## 동작 방식
+
+```
+채팅 프롬프트 ─► Hermes ─► ltx_video 도구 ─► HTTP (127.0.0.1:41954, Bearer 토큰) ─► ltx2_server.py ─► .mp4
+                                │
+                                └─ 백엔드가 꺼져 있으면 ─► backend_script start (사용자 스크립트) ─► /health 대기
+```
+
+- 플러그인이 모델을 직접 실행하지는 않습니다. localhost에서 bearer 토큰으로 LTX Desktop 백엔드와 통신합니다.
+- 백엔드가 꺼져 있으면 `backend_script start`를 실행한 뒤 `POST /api/generate`를 보냅니다.
+- 결과는 `.mp4` 경로와 `MEDIA:` 줄이며, Hermes 데스크톱 앱이 영상을 채팅 안에서 재생합니다.
+- 데스크톱 앱에서 옵션을 말하지 않으면, 해상도·길이·화면 비율·fps·오디오를 고르는 작은 폼이 나타납니다.
+
+## 요구 사항
+
+- 테스트한 환경은 Apple Silicon Mac(LTX 2.5 MPS 백엔드)입니다. 다른 플랫폼은 직접 시작 스크립트를 만들어야 합니다.
+- 자체 venv가 있는 LTX Desktop 백엔드 소스와 **이미 내려받은 LTX 2.5 가중치**(LTX Desktop을 한 번 실행하면 받아집니다).
+- LTX Desktop 설정에 **LTX / fal / Gemini API 키를 넣지 마세요**. 넣으면 생성이나 텍스트 인코딩이 클라우드로 갈 수 있습니다.
+- 플러그인을 지원하는 Hermes Agent. 플러그인 자체는 Python 3.9 이상(표준 라이브러리만)이면 됩니다.
+
+## 1단계 – LTX 백엔드 준비
+
+1. LTX Desktop을 클론하고, 해당 README에 따라 백엔드 venv(`backend/.venv`)를 설치합니다.
+2. LTX Desktop을 한 번 실행해 모델 가중치를 내려받습니다.
+3. 백엔드가 단독으로 실행되는지 확인합니다.
+
+   ```bash
+   cd <LTX-Desktop>/backend
+   LTX_PORT=41954 LTX_AUTH_TOKEN=test .venv/bin/python ltx2_server.py
+   curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:41954/health   # 401 = 기동됨(토큰 필요)
+   ```
+
+## 2단계 – 시작/종료 스크립트 작성
+
+플러그인은 `<스크립트> start`와 `<스크립트> stop`을 호출합니다. 스크립트는 다음을 만족해야 합니다.
+
+- **백엔드 venv**의 Python으로 `ltx2_server.py`를 실행하고, `LTX_PORT`와 `LTX_AUTH_TOKEN`을 설정할 것
+- 같은 토큰을 플러그인의 `token_file`(기본 `~/.hermes/local-ai/ltx-token`)에 보관할 것
+- `/health`가 응답할 때까지 기다린 뒤 종료할 것
+- `stop`에서는 서버 프로세스를 종료할 것
+
+최소 예시(`ltx-backend.sh`, `chmod +x`로 실행 권한 부여):
+
+```bash
+#!/bin/bash
+set -u
+LTX_DIR="$HOME/path/to/LTX-Desktop/backend"
+TOKEN_FILE="$HOME/.hermes/local-ai/ltx-token"
+PORT=41954
+LOG="$HOME/.hermes/logs/ltx-backend.log"
+health() { curl -s -o /dev/null -w "%{http_code}" --max-time 3 "http://127.0.0.1:$PORT/health"; }
+
+case "${1:-}" in
+  start)
+    pgrep -f "[p]ython.*ltx2_server.py" >/dev/null && { echo "already running"; exit 0; }
+    umask 077; mkdir -p "$(dirname "$TOKEN_FILE")" "$(dirname "$LOG")"
+    [ -s "$TOKEN_FILE" ] || python3 -c "import secrets;print(secrets.token_urlsafe(32))" > "$TOKEN_FILE"
+    cd "$LTX_DIR" || exit 1
+    LTX_PORT=$PORT LTX_AUTH_TOKEN="$(cat "$TOKEN_FILE")" nohup .venv/bin/python ltx2_server.py > "$LOG" 2>&1 &
+    for i in $(seq 1 60); do { [ "$(health)" = 401 ] || [ "$(health)" = 200 ]; } && break; sleep 3; done
+    echo "health: $(health)" ;;
+  stop)
+    pkill -TERM -f "[p]ython.*ltx2_server.py"; echo "stopped" ;;
+  *) echo "usage: $0 start|stop" >&2; exit 64 ;;
+esac
+```
+
+**중요:** Hermes는 자식 프로세스에 자신의 site-packages 경로인 `PYTHONPATH`를 내보냅니다. 플러그인은 스크립트를 호출하기 전에
+`PYTHONPATH`와 `PYTHONHOME`을 제거하므로 백엔드 venv가 자기 패키지를 불러옵니다. 스크립트에서 다시 설정하지 마세요.
+백엔드는 항상 `.venv/bin/python`으로 실행하고, 이름만 쓴 `python`은 쓰지 마세요.
+
+## 3단계 – 플러그인 설치
+
+```bash
+git clone https://github.com/gary3207/02.Hermes_LTX_Plugin.git
+cd 02.Hermes_LTX_Plugin
+rsync -a --exclude tests --exclude __pycache__ source/ltx-video/ ~/.hermes/plugins/ltx-video/
+hermes plugins enable ltx-video
+hermes config set plugins.entries.ltx-video.settings.backend_script /absolute/path/to/ltx-backend.sh
+```
+
+도구와 스킬이 로드되도록 **Hermes(게이트웨이와 데스크톱 앱)를 재시작**하세요. Hermes는 시작할 때 읽은 플러그인 코드를 계속 쓰므로,
+플러그인 파일을 갱신한 뒤에도 다시 재시작해야 합니다.
+
+## 사용법
+
+채팅에서 요청합니다. 예: *"해 뜰 무렵 연못 위의 종이배 5초 영상 만들어줘."*
+
+번들 스킬 `ltx-video:ltx-video`가 동작을 정합니다.
+
+| 요청 내용 | 에이전트의 동작 |
+|---|---|
+| 옵션(크기, 길이, fps, 화면 비율, 오디오)을 말함 | 그 값으로 `generate`를 바로 호출합니다. |
+| 옵션을 말하지 않음(데스크톱 앱) | `form`을 호출해 옵션 폼을 보여주고 기다립니다. |
+| 메신저 / CLI(위젯 없음) | 폼 없이 기본값으로 `generate`를 호출합니다. |
+
+**폼(데스크톱 앱).** 프롬프트, 해상도, 길이, 화면 비율, fps, 오디오가 [기억된 값 또는 기본값](#옵션-기억)으로 채워져 있습니다.
+필요한 것만 바꾸고 **Proceed**를 누르세요. 폼이 선택값을 숨은 메시지(`ltx-video generate {json}`)로 돌려보내고,
+에이전트는 그 값 그대로 `generate`를 호출합니다.
+
+**긴 영상.** Hermes는 도구 호출 하나를 약 420초에서 끊습니다. `generate`는 `wait_s`초(기본 360)까지 기다린 뒤
+`status: running`을 반환하고, 이후 에이전트가 `status`를 반복 조회해 완료를 확인합니다. 작업이 끝나면 에이전트에게 백엔드를
+종료(`stop`)하라고 하세요. 실행 중인 백엔드는 GPU 메모리를 계속 차지합니다.
+
+영상은 백엔드가 저장하며, 기본 위치는 `~/Library/Application Support/LTXDesktop/outputs/`입니다.
+
+## 도구 레퍼런스
+
+도구는 `ltx_video` 하나입니다(toolset `ltx_video`).
+
+| action | 동작 |
+|---|---|
+| `form` | 데스크톱 전용. 옵션 폼을 만들고 `::preview` 줄을 반환합니다. **Proceed**를 누르면 선택값이 숨은 메시지로 돌아옵니다. |
+| `generate` | 백엔드가 꺼져 있으면 시작하고 `POST /api/generate`를 보냅니다. `video_path`와 `MEDIA:` 줄을 반환합니다. |
+| `status` | `/api/generation/progress`를 읽습니다. `generate`가 `status: running`을 반환한 뒤에 씁니다. |
+| `stop` | `backend_script stop`을 실행해 GPU 메모리와 잠금을 풉니다. |
+
+요청 필드: `prompt`(영어로, 장면·피사체·움직임·카메라), `duration`(2~20초), `resolution`(`540p` … `2160p`),
+`aspectRatio`(`21:9`, `16:9`, `3:2`, `4:3`, `1:1`, `4:5`, `9:16`), `fps`(24, 25, 48, 50), `audio`, `cameraMotion`,
+`imagePath` / `lastImagePath`(이미지→영상), `seed`, `model`. 값은 백엔드에 그대로 전달되고 검증도 백엔드가 합니다.
+백엔드가 거부하면 `error: "HTTP 422"`와 백엔드의 상세 메시지가 반환됩니다.
+
+폼에서는 해상도 540p/720p/1080p, 길이 2~10초와 위의 화면 비율·fps를 고를 수 있습니다. 더 큰 값은 채팅에서 직접 요청할 수 있습니다.
+
+## 설정
+
+`~/.hermes/config.yaml`의 `plugins.entries.ltx-video.settings.*`(또는 `hermes config set ...`):
+
+| 키 | 기본값 | 의미 |
+|---|---|---|
+| `url` | `http://127.0.0.1:41954` | 백엔드 주소 |
+| `token_file` | `~/.hermes/local-ai/ltx-token` | 백엔드의 `LTX_AUTH_TOKEN`을 담은 파일 |
+| `backend_script` | 비어 있음 | `start` / `stop`으로 실행할 스크립트. 비어 있으면 백엔드를 직접 시작해야 합니다 |
+| `wait_s` | `360` | `generate`가 `running`을 반환하기 전까지 기다리는 초 |
+| `default_resolution` | `540p` | 지정한 값이 없고 아직 생성한 적이 없을 때 사용 |
+| `default_duration` | `5` | 위와 같음 |
+| `default_aspect_ratio` | `16:9` | 위와 같음 |
+| `default_fps` | `24` | 위와 같음 |
+| `default_audio` | `true` | 위와 같음 |
+
+## 옵션 기억
+
+가장 최근 `generate`의 옵션(해상도, 길이, 화면 비율, fps, 오디오)이 `$HERMES_HOME/ltx-video/last.json`
+(보통 `~/.hermes/ltx-video/last.json`)에 저장됩니다. 프롬프트는 저장하지 않습니다.
+
+옵션별 우선순위: **요청에 명시한 값** → **마지막 사용값** → **`default_*` 설정**.
+
+- 폼은 마지막 사용값으로 열리고, 아무것도 지정하지 않은 `generate`도 같은 값을 씁니다.
+- 백엔드가 거부한 요청(HTTP 422)은 저장하지 않습니다. 시간 초과로 `running`이 된 요청은 저장합니다.
+- 설정의 기본값으로 되돌리려면 `last.json`을 삭제하세요.
+
+## 선택: 유휴 시 백엔드 자동 종료
+
+실행 중인 백엔드는 GPU 메모리와 media 잠금을 계속 잡고 있습니다. 아래 스크립트는 20분 동안 쓰이지 않으면 백엔드를 종료합니다
+(최신 출력 영상과 백엔드 로그의 수정 시각을 활동 신호로 씁니다). `launchd`에서 2분마다 실행하세요.
+
+```bash
+#!/bin/bash
+# ltx-idle-stop.sh
+set -u
+OUT_DIR="$HOME/Library/Application Support/LTXDesktop/outputs"
+LOG="$HOME/.hermes/logs/ltx-backend.log"
+IDLE_S="${IDLE_S:-1200}"
+pgrep -f "[p]ython.*ltx2_server.py" >/dev/null || exit 0
+last=0
+for f in "$LOG" "$OUT_DIR"/*.mp4; do
+  [ -e "$f" ] || continue
+  m=$(stat -f %m "$f"); [ "$m" -gt "$last" ] && last=$m
+done
+[ $(( $(date +%s) - last )) -ge "$IDLE_S" ] && /absolute/path/to/ltx-backend.sh stop
+```
+
+LaunchAgent(`~/Library/LaunchAgents/com.example.ltx-idle-stop.plist`)는 Hermes **밖의** 터미널에서
+`launchctl bootstrap gui/$(id -u) <plist>`로 등록합니다.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.example.ltx-idle-stop</string>
+  <key>ProgramArguments</key><array><string>/bin/bash</string><string>/absolute/path/to/ltx-idle-stop.sh</string></array>
+  <key>StartInterval</key><integer>120</integer>
+  <key>RunAtLoad</key><true/>
+</dict></plist>
+```
+
+## 문제 해결
+
+| 증상 | 원인과 해결 |
+|---|---|
+| `LTX backend did not come up`, 백엔드 로그에 `ImportError: cannot import name '_imaging' from 'PIL'`(Hermes venv 경로) | Hermes의 `PYTHONPATH`가 백엔드로 들어갔습니다. 현재 플러그인 코드는 이를 제거합니다. 그래도 나타나면 Hermes가 **이전에 로드한 플러그인 사본**을 쓰고 있는 것이니 Hermes를 재시작하세요. 스크립트가 `.venv/bin/python`으로 실행하는지도 확인하세요. |
+| `LTX backend is not reachable ... backend_script is not set` | `backend_script`를 설정하거나, 백엔드를 직접 시작하고 `url`과 `token_file`을 확인하세요. |
+| `missing file: ...ltx-token` | 토큰 파일이 아직 없습니다. 시작 스크립트가 만들어야 합니다. |
+| `HTTP 401` | `token_file`의 토큰이 실행 중인 백엔드를 시작할 때 쓴 토큰과 다릅니다. `stop` 후 토큰 파일을 지우고 다시 `start`하세요. |
+| `HTTP 422` | 백엔드가 필드 값을 거부했습니다. 결과의 `detail`을 확인하세요. |
+| 폼이 안 보임 / `form`이 알 수 없는 action | Hermes가 예전 플러그인 사본을 쓰고 있습니다. Hermes를 재시작하세요. 폼은 데스크톱 앱에서만 동작합니다. |
+| 폼 드롭다운 글자가 안 보임 | 최신 버전으로 업데이트하세요(드롭다운 항목이 테마 색을 쓰도록 수정됨). |
+| `status: running`이 오래 감 | 긴 영상이나 고해상도에서는 정상입니다. `status`를 계속 조회하세요. |
+| 백엔드가 계속 실행 중이고 `media-busy` 잠금이 있음 | `ltx_video stop`을 실행하거나 위의 유휴 자동 종료를 설정하세요. |
+| Python 3.9에서 단위 테스트가 `KeyError: 'status'`로 실패 | 수정됨: 플러그인이 3.9에서도 `socket.timeout`을 처리합니다. 업데이트하세요. |
+
+## 테스트
+
+```bash
+python3 -m unittest discover -s source/ltx-video/tests   # Python 3.9+, 가짜 백엔드, GPU 불필요
+```
+
+## 라이선스
+
+MIT. LTX 2.5 가중치에는 별도 라이선스(Lightricks)가 있으니 사용 전에 확인하세요.
