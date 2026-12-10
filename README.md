@@ -34,7 +34,7 @@ chat prompt ─► Hermes ─► ltx_video tool ─► HTTP (127.0.0.1:41954, Be
 - The plugin does not run the model itself. It talks to the LTX Desktop backend over localhost with a bearer token.
 - If the backend is down, it runs your `backend_script start`, then sends `POST /api/generate`.
 - The result is a `.mp4` path plus a `MEDIA:` line, which the Hermes desktop app plays inline.
-- On the desktop app, when you name no options, a small form lets you pick resolution, length, aspect ratio, fps and audio.
+- Unless you state all five options (resolution, length, aspect ratio, fps, audio) or ask to reuse the previous settings, a small form (desktop app) or a text question (other apps) asks you first.
 
 ## Requirements
 
@@ -115,11 +115,16 @@ The bundled skill `ltx-video:ltx-video` decides what happens:
 
 | Your request | What the agent does |
 |---|---|
-| Names options (size, length, fps, aspect ratio, audio) | Calls `generate` directly with them. |
-| Names no options (desktop app) | Calls `form`, shows the options form, and waits. |
-| Messaging apps / CLI (no widgets) | Skips the form and calls `generate` with the defaults. |
+| States all five options (resolution, length, aspect ratio, fps, audio) | Calls `generate` directly with them. |
+| Says to reuse the previous settings ("same as last time") | Calls `generate` with `useLast=true`. |
+| Anything else: no option, or only some of the five (desktop app) | Calls `form`, shows the options form, and waits. |
+| Anything else (messaging apps / CLI, no widgets) | Asks in text for the missing options, quoting the suggested values, and waits. |
 
-The form-first rule is a skill instruction, not enforced by the tool.
+Options the agent derives itself (for example "4:5 because the photo is portrait") do not count as stated by you.
+
+**Enforced by the tool.** `generate` returns `status: needs_options` (with `missing` and `suggested`) and does not start
+the backend unless all five options are present or `useLast=true` is set and a previous run exists. The tool cannot tell
+a value you stated from one the model filled in; the skill forbids the latter.
 
 **The form (desktop app).** It shows the prompt, resolution, length, aspect ratio, fps and audio, pre-filled with
 [remembered or default values](#option-memory). Change what you need and press **Proceed**. The form sends your choice back
@@ -138,7 +143,7 @@ One tool, `ltx_video` (toolset `ltx_video`).
 | action | does |
 |---|---|
 | `form` | Desktop only. Writes an options form and returns a `::preview` line. **Proceed** sends the chosen values back as a hidden turn. |
-| `generate` | Starts the backend if it is down, then `POST /api/generate`. Returns `video_path` and a `MEDIA:` line. |
+| `generate` | Needs all five options (or `useLast=true`), else returns `needs_options`. Starts the backend if it is down, then `POST /api/generate`. Returns `video_path` and a `MEDIA:` line. |
 | `status` | Reads `/api/generation/progress`. Use it after `generate` returned `status: running`. |
 | `stop` | Runs `backend_script stop` to free GPU memory and the lock. |
 
@@ -160,7 +165,7 @@ requested in chat.
 | `token_file` | `~/.hermes/local-ai/ltx-token` | File holding the backend's `LTX_AUTH_TOKEN` |
 | `backend_script` | empty | Script run as `start` / `stop`. Empty = you start the backend yourself |
 | `wait_s` | `360` | Seconds `generate` waits before returning `running` |
-| `default_resolution` | `540p` | Used when nothing is named and nothing has been generated yet |
+| `default_resolution` | `540p` | Pre-fills the form and `suggested` when nothing is named and nothing has been generated yet |
 | `default_duration` | `5` | same |
 | `default_aspect_ratio` | `16:9` | same |
 | `default_fps` | `24` | same |
@@ -173,7 +178,7 @@ The options of the latest `generate` (resolution, length, aspect ratio, fps, aud
 
 Order of precedence for each option: **named in the request** → **last used** → **`default_*` setting**.
 
-- The form opens with the last used values; so does a `generate` that names nothing.
+- The form opens with the last used values. `generate` uses them only with `useLast=true`; named options still win.
 - A request the backend rejects (HTTP 422) is not saved. A request that times out into `running` is saved.
 - To go back to the settings defaults, delete `last.json`.
 

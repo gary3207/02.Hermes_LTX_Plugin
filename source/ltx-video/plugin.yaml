@@ -1,5 +1,5 @@
 name: ltx-video
-version: 0.2.0
+version: 0.3.0
 description: Local text/image-to-video with LTX 2.5 through the LTX Desktop backend on this machine. No cloud calls.
 author: gary3207
 license: MIT

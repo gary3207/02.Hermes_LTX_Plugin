@@ -30,9 +30,12 @@ SCHEMA = {
         "(starts the backend if needed; ~90s for 5s@540p). If it returns status=running, call action=status "
         "until complete. On complete, put the returned `media` line alone on its own line so the video shows. "
         "action=stop shuts the backend down (frees GPU memory and the media lock) when the user is done. "
-        "Unset duration/resolution/aspectRatio/fps/audio use the plugin defaults. action=form (desktop, user named no "
-        "options) writes an options form and returns a `show` ::preview line to put alone on its own line; the user's "
-        "Proceed click arrives as a hidden turn 'ltx-video generate {json}'. "
+        "generate needs ALL of duration/resolution/aspectRatio/fps/audio, each stated by the USER (never your own "
+        "guess, never inferred from a photo), or useLast=true when the user explicitly said to reuse the previous "
+        "settings; otherwise it returns status=needs_options and does not start the backend. In that case call "
+        "action=form (desktop; it writes an options form and returns a `show` ::preview line to put alone on its own "
+        "line; the user's Proceed click arrives as a hidden turn 'ltx-video generate {json}') or, without widgets, "
+        "ask the user in text. "
         "Write the prompt in English, describing scene, subject, motion and camera."),
     "parameters": {"type": "object", "properties": {
         "action": {"type": "string", "enum": ["generate", "form", "status", "stop"]},
@@ -48,6 +51,7 @@ SCHEMA = {
         "imagePath": {"type": "string", "description": "absolute path of a start image (image-to-video)"},
         "lastImagePath": {"type": "string", "description": "absolute path of an end image"},
         "seed": {"type": "integer"},
+        "useLast": {"type": "boolean", "description": "only when the user said to reuse the previous settings"},
     }, "required": ["action"]},
 }
 
@@ -114,6 +118,12 @@ def _done(result):
 def _generate(args):
     if not str(args.get("prompt") or "").strip() and not args.get("imagePath"):
         return _out(error="prompt (or imagePath) is required")
+    # shortcut: the tool cannot tell a user-stated value from one the model filled in; the skill forbids that
+    missing = [k for k in GEN_DEFAULTS if args.get(k) is None]
+    if missing and not (args.get("useLast") and _last()):
+        return _out(status="needs_options", missing=missing, suggested=_values(args),
+                    hint="not generated: ask the user for the missing options (form on desktop, text otherwise), "
+                         "or call again with useLast=true only if the user asked to reuse the previous settings")
     if not _up():
         log = _script("start")
         if log is None:

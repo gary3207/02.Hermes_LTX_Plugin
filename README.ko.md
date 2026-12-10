@@ -34,7 +34,7 @@ Mac Studio(M5 Ultra, 512GB)에서 테스트했습니다. 5초, 540p(1024×576, 2
 - 플러그인이 모델을 직접 실행하지는 않습니다. localhost에서 bearer 토큰으로 LTX Desktop 백엔드와 통신합니다.
 - 백엔드가 꺼져 있으면 `backend_script start`를 실행한 뒤 `POST /api/generate`를 보냅니다.
 - 결과는 `.mp4` 경로와 `MEDIA:` 줄이며, Hermes 데스크톱 앱이 영상을 채팅 안에서 재생합니다.
-- 데스크톱 앱에서 옵션을 말하지 않으면, 해상도·길이·화면 비율·fps·오디오를 고르는 작은 폼이 나타납니다.
+- 해상도·길이·화면 비율·fps·오디오 5가지를 모두 말하거나 "이전 설정 그대로"라고 하지 않으면, 먼저 폼(데스크톱 앱) 또는 텍스트 질문(그 외)으로 확인합니다.
 
 ## 요구 사항
 
@@ -115,9 +115,16 @@ hermes config set plugins.entries.ltx-video.settings.backend_script /absolute/pa
 
 | 요청 내용 | 에이전트의 동작 |
 |---|---|
-| 옵션(크기, 길이, fps, 화면 비율, 오디오)을 말함 | 그 값으로 `generate`를 바로 호출합니다. |
-| 옵션을 말하지 않음(데스크톱 앱) | `form`을 호출해 옵션 폼을 보여주고 기다립니다. |
-| 메신저 / CLI(위젯 없음) | 폼 없이 기본값으로 `generate`를 호출합니다. |
+| 5가지 옵션(해상도, 길이, 화면 비율, fps, 오디오)을 모두 말함 | 그 값으로 `generate`를 바로 호출합니다. |
+| "이전 설정 그대로"라고 말함 | `useLast=true`로 `generate`를 호출합니다. |
+| 그 외: 옵션이 없거나 일부만 말함(데스크톱 앱) | `form`을 호출해 옵션 폼을 보여주고 기다립니다. |
+| 그 외(메신저 / CLI, 위젯 없음) | 빠진 옵션을 텍스트로 묻고(제안값 함께 표시) 답을 기다립니다. |
+
+에이전트가 스스로 정한 값(예: "사진이 세로라서 4:5")은 사용자가 말한 옵션으로 치지 않습니다.
+
+**도구가 강제합니다.** 5가지 옵션이 모두 있거나, `useLast=true`이고 이전 실행 기록이 있을 때만 `generate`가 실행됩니다.
+아니면 백엔드를 시작하지 않고 `status: needs_options`(`missing`, `suggested` 포함)를 반환합니다. 도구는 사용자가 말한 값과
+모델이 채운 값을 구분하지 못하므로, 후자는 스킬이 금지합니다.
 
 **폼(데스크톱 앱).** 프롬프트, 해상도, 길이, 화면 비율, fps, 오디오가 [기억된 값 또는 기본값](#옵션-기억)으로 채워져 있습니다.
 필요한 것만 바꾸고 **Proceed**를 누르세요. 폼이 선택값을 숨은 메시지(`ltx-video generate {json}`)로 돌려보내고,
@@ -136,7 +143,7 @@ hermes config set plugins.entries.ltx-video.settings.backend_script /absolute/pa
 | action | 동작 |
 |---|---|
 | `form` | 데스크톱 전용. 옵션 폼을 만들고 `::preview` 줄을 반환합니다. **Proceed**를 누르면 선택값이 숨은 메시지로 돌아옵니다. |
-| `generate` | 백엔드가 꺼져 있으면 시작하고 `POST /api/generate`를 보냅니다. `video_path`와 `MEDIA:` 줄을 반환합니다. |
+| `generate` | 5가지 옵션이 모두 있어야 하며(또는 `useLast=true`) 아니면 `needs_options`를 반환합니다. 백엔드가 꺼져 있으면 시작하고 `POST /api/generate`를 보냅니다. `video_path`와 `MEDIA:` 줄을 반환합니다. |
 | `status` | `/api/generation/progress`를 읽습니다. `generate`가 `status: running`을 반환한 뒤에 씁니다. |
 | `stop` | `backend_script stop`을 실행해 GPU 메모리와 잠금을 풉니다. |
 
@@ -157,7 +164,7 @@ hermes config set plugins.entries.ltx-video.settings.backend_script /absolute/pa
 | `token_file` | `~/.hermes/local-ai/ltx-token` | 백엔드의 `LTX_AUTH_TOKEN`을 담은 파일 |
 | `backend_script` | 비어 있음 | `start` / `stop`으로 실행할 스크립트. 비어 있으면 백엔드를 직접 시작해야 합니다 |
 | `wait_s` | `360` | `generate`가 `running`을 반환하기 전까지 기다리는 초 |
-| `default_resolution` | `540p` | 지정한 값이 없고 아직 생성한 적이 없을 때 사용 |
+| `default_resolution` | `540p` | 지정한 값이 없고 아직 생성한 적이 없을 때 폼과 `suggested`의 미리 채움 값 |
 | `default_duration` | `5` | 위와 같음 |
 | `default_aspect_ratio` | `16:9` | 위와 같음 |
 | `default_fps` | `24` | 위와 같음 |
@@ -170,7 +177,7 @@ hermes config set plugins.entries.ltx-video.settings.backend_script /absolute/pa
 
 옵션별 우선순위: **요청에 명시한 값** → **마지막 사용값** → **`default_*` 설정**.
 
-- 폼은 마지막 사용값으로 열리고, 아무것도 지정하지 않은 `generate`도 같은 값을 씁니다.
+- 폼은 마지막 사용값으로 열립니다. `generate`는 `useLast=true`일 때만 이 값을 쓰며, 명시한 옵션이 우선합니다.
 - 백엔드가 거부한 요청(HTTP 422)은 저장하지 않습니다. 시간 초과로 `running`이 된 요청은 저장합니다.
 - 설정의 기본값으로 되돌리려면 `last.json`을 삭제하세요.
 

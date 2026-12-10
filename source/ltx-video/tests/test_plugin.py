@@ -15,6 +15,8 @@ plugin = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plugin)
 
 STATE = {"delay": 0, "bodies": [], "auth": []}
+# generate only runs when the user stated all five options (or useLast)
+ALL = dict(resolution="540p", duration=5, aspectRatio="16:9", fps=24, audio=True)
 
 
 class Fake(BaseHTTPRequestHandler):
@@ -77,20 +79,19 @@ class PluginTest(unittest.TestCase):
     def run_tool(self, **args):
         return json.loads(plugin._handler(args))
 
-    def test_generate_complete_sends_defaults_and_token(self):
-        r = self.run_tool(action="generate", prompt="a cat", duration=3, fps=None)
+    def test_generate_complete_sends_stated_options_and_token(self):
+        r = self.run_tool(action="generate", prompt="a cat", **{**ALL, "duration": 3})
         self.assertEqual(r, {"status": "complete", "video_path": "/tmp/a.mp4", "media": "MEDIA:/tmp/a.mp4"})
-        self.assertEqual(STATE["bodies"], [{"resolution": "540p", "audio": True, "prompt": "a cat", "duration": 3,
-                                            "aspectRatio": "16:9", "fps": 24}])
+        self.assertEqual(STATE["bodies"], [{**ALL, "prompt": "a cat", "duration": 3}])
         self.assertTrue(all(a == "Bearer secret" for a in STATE["auth"]))
 
     def test_generate_timeout_returns_running_then_status_completes(self):
         STATE["delay"] = 3
-        self.assertEqual(self.run_tool(action="generate", prompt="x")["status"], "running")
+        self.assertEqual(self.run_tool(action="generate", prompt="x", **ALL)["status"], "running")
         self.assertEqual(self.run_tool(action="status")["video_path"], "/tmp/b.mp4")
 
     def test_backend_error_is_reported(self):
-        r = self.run_tool(action="generate", prompt="x", resolution="bad")
+        r = self.run_tool(action="generate", prompt="x", **{**ALL, "resolution": "bad"})
         self.assertEqual(r["error"], "HTTP 422")
         self.assertIn("resolution invalid", r["detail"])
 
@@ -99,12 +100,12 @@ class PluginTest(unittest.TestCase):
 
     def test_down_backend_without_script(self):
         plugin._ctx = Ctx(url="http://127.0.0.1:1", token_file=str(self.token))
-        self.assertIn("backend_script is not set", self.run_tool(action="generate", prompt="x")["error"])
+        self.assertIn("backend_script is not set", self.run_tool(action="generate", prompt="x", **ALL)["error"])
         self.assertEqual(self.run_tool(action="status"), {"status": "backend_down"})
 
     def test_missing_token_file(self):
         plugin._ctx = Ctx(url=plugin._ctx.settings["url"], token_file="/nonexistent/token")
-        self.assertIn("backend_script is not set", self.run_tool(action="generate", prompt="x")["error"])
+        self.assertIn("backend_script is not set", self.run_tool(action="generate", prompt="x", **ALL)["error"])
 
     def test_script_runs_without_hermes_pythonpath(self):
         script = Path(self.tmp.name, "backend.sh")
@@ -114,11 +115,14 @@ class PluginTest(unittest.TestCase):
         with unittest.mock.patch.dict("os.environ", {"PYTHONPATH": "/hermes/site-packages"}):
             self.assertEqual(self.run_tool(action="stop")["log"], "stop PP=none\n")
 
-    def test_settings_defaults_apply_to_generate(self):
-        plugin._ctx.settings.update(default_resolution="720p", default_audio=False)
-        self.run_tool(action="generate", prompt="x", fps=48)
-        body = STATE["bodies"][0]
-        self.assertEqual((body["resolution"], body["audio"], body["fps"], body["duration"]), ("720p", False, 48, 5))
+    def test_missing_options_need_confirmation_and_skip_the_backend(self):
+        plugin._ctx.settings.update(default_resolution="720p")
+        r = self.run_tool(action="generate", prompt="x", resolution="1080p", duration=None)
+        self.assertEqual(r["status"], "needs_options")
+        self.assertEqual(r["missing"], ["duration", "aspectRatio", "fps", "audio"])
+        self.assertEqual((r["suggested"]["resolution"], r["suggested"]["aspectRatio"]), ("1080p", "16:9"))
+        self.assertEqual(self.run_tool(action="generate", prompt="x")["missing"][0], "resolution")
+        self.assertEqual((STATE["bodies"], STATE["auth"]), ([], []))  # backend never contacted
 
     def test_form_prefills_defaults_and_named_options(self):
         with tempfile.TemporaryDirectory() as home, unittest.mock.patch.dict("os.environ", {"HERMES_HOME": home}):
@@ -142,16 +146,20 @@ class PluginTest(unittest.TestCase):
             html = Path(self.run_tool(action="form", prompt="x")["path"]).read_text(encoding="utf-8")
         self.assertIn('"540p", "720p", "1080p", "2160p"', html)
 
-    def test_last_used_options_prefill_form_and_next_generate(self):
-        self.run_tool(action="generate", prompt="x", resolution="720p", duration=8, audio=False)
+    def test_last_used_options_prefill_form_and_useLast_generate(self):
+        self.run_tool(action="generate", prompt="x", **{**ALL, "resolution": "720p", "duration": 8, "audio": False})
         self.assertEqual(self.run_tool(action="form", prompt="y")["values"],
                          {"resolution": "720p", "duration": 8, "aspectRatio": "16:9", "fps": 24, "audio": False, "prompt": "y"})
-        self.run_tool(action="generate", prompt="z", fps=48)
+        self.assertEqual(self.run_tool(action="generate", prompt="z", fps=48)["status"], "needs_options")  # no useLast
+        self.run_tool(action="generate", prompt="z", fps=48, useLast=True)
         body = STATE["bodies"][-1]
         self.assertEqual((body["resolution"], body["duration"], body["audio"], body["fps"]), ("720p", 8, False, 48))
 
+    def test_useLast_without_history_still_asks(self):
+        self.assertEqual(self.run_tool(action="generate", prompt="x", useLast=True)["status"], "needs_options")
+
     def test_rejected_generate_is_not_remembered(self):
-        self.run_tool(action="generate", prompt="x", resolution="bad")
+        self.run_tool(action="generate", prompt="x", **{**ALL, "resolution": "bad"})
         self.assertEqual(self.run_tool(action="form", prompt="y")["values"]["resolution"], "540p")
 
 
