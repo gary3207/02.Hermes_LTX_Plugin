@@ -7,7 +7,8 @@ Hermes Agent 플러그인 **`ltx-video`**: 채팅 프롬프트, 사진, 기존 �
 IC-LoRA 가중치만 Hugging Face에서 한 번씩 내려받습니다.
 
 Mac Studio(M5 Ultra, 512GB)에서 테스트했습니다. 5초, 540p(1024×576, 24fps, 오디오 포함) 영상에 약 90초가 걸립니다.
-5초짜리 1080p 영상 기준으로 `extend` 2초 추가는 약 12분, `ic_lora` video-guide(출력 768×384)는 약 80초 걸렸습니다.
+5초짜리 1080p 영상 기준으로 `extend` 2초 추가는 약 12분 걸렸습니다. `ic_lora`는 50~80초 걸렸습니다: video-guide(768×384),
+day-to-night·colorization(576×256).
 `retake`는 실행은 되지만(2초 구간에 약 9분) 결과가 원본과 거의 같았습니다. [문제 해결](#문제-해결)을 참고하세요.
 
 ## 목차
@@ -167,6 +168,8 @@ pose/depth/canny를 쓰는 video-guide 등). `loras`는 목록을, `loras`에 `l
   `$HF_HOME/token` / `~/.cache/huggingface/token`)으로 직접 `models_dir/ic-loras/<id>/`에 받습니다. 동의 전에는 `download`가
   저장소 링크와 함께 `HTTP 403`을 반환합니다.
 - 다운로드는 백그라운드에서 진행됩니다. `status: downloading`이 나오는 동안 `download`를 다시 호출하세요.
+- 출력 크기는 카탈로그 기본값으로, 고급 설정을 켜지 않은 LTX Desktop과 같습니다. 가로 약 768px 기준을 128 단위로 맞추므로
+  1920×1088 영상은 576×256이나 768×384로 나오며, 원본보다 좌우로 넓게 잘린 화면이 될 수 있습니다.
 
 ## 도구 레퍼런스
 

@@ -7,8 +7,8 @@ Hermes Agent plugin **`ltx-video`**: make videos from a chat prompt, a photo or 
 Generation runs on this machine. Only IC-LoRA weights are downloaded from Hugging Face, once each.
 
 Tested on a Mac Studio (M5 Ultra, 512 GB): 5 s @ 540p (1024×576, 24 fps, audio) takes about 90 s. On a 5 s 1080p clip,
-`extend` +2 s took about 12 minutes and `ic_lora` video-guide (output 768×384) about 80 s. `retake` ran (about 9
-minutes for 2 s) but returned nearly the source; see [Troubleshooting](#troubleshooting).
+`extend` +2 s took about 12 minutes. `ic_lora` took 50–80 s: video-guide (768×384), day-to-night and colorization
+(576×256). `retake` ran (about 9 minutes for 2 s) but returned nearly the source; see [Troubleshooting](#troubleshooting).
 
 ## Contents
 
@@ -170,6 +170,9 @@ controls and whether it needs a reference image. Weights are not bundled: `downl
   `~/.cache/huggingface/token`) into `models_dir/ic-loras/<id>/`. Without the license, `download` returns
   `HTTP 403` with the repo link.
 - A download runs in the background. Call `download` again while it returns `status: downloading`.
+- Output size is the catalog default, the same as LTX Desktop without its advanced controls: a small bucket about
+  768 px wide snapped to a 128 grid (a 1920×1088 clip gives 576×256 or 768×384), so the frame can be cropped wider
+  than the source.
 
 ## Tool reference
 
