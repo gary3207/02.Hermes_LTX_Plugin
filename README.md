@@ -2,10 +2,13 @@
 
 **English** · [한국어](README.ko.md)
 
-Hermes Agent plugin **`ltx-video`**: make videos from a chat prompt **locally** with LTX 2.5 (Lightricks), through the
-backend of [LTX Desktop](https://github.com/Lightricks/LTX-Desktop) (`backend/ltx2_server.py`). Nothing leaves the machine.
+Hermes Agent plugin **`ltx-video`**: make videos from a chat prompt, a photo or an existing clip **locally** with LTX 2.5
+(Lightricks), through the backend of [LTX Desktop](https://github.com/Lightricks/LTX-Desktop) (`backend/ltx2_server.py`).
+Generation runs on this machine. Only IC-LoRA weights are downloaded from Hugging Face, once each.
 
-Tested on a Mac Studio (M5 Ultra, 512 GB): 5 s @ 540p (1024×576, 24 fps, audio) takes about 90 s.
+Tested on a Mac Studio (M5 Ultra, 512 GB): 5 s @ 540p (1024×576, 24 fps, audio) takes about 90 s. On a 5 s 1080p clip,
+`extend` +2 s took about 12 minutes and `ic_lora` video-guide (output 768×384) about 80 s. `retake` ran (about 9
+minutes for 2 s) but returned nearly the source; see [Troubleshooting](#troubleshooting).
 
 ## Contents
 
@@ -15,13 +18,14 @@ Tested on a Mac Studio (M5 Ultra, 512 GB): 5 s @ 540p (1024×576, 24 fps, audio)
 4. [Step 2 – Write the start/stop script](#step-2--write-the-startstop-script)
 5. [Step 3 – Install the plugin](#step-3--install-the-plugin)
 6. [Using it](#using-it)
-7. [Tool reference](#tool-reference)
-8. [Settings](#settings)
-9. [Option memory](#option-memory)
-10. [Optional: stop the backend when idle](#optional-stop-the-backend-when-idle)
-11. [Troubleshooting](#troubleshooting)
-12. [Tests](#tests)
-13. [License](#license)
+7. [Video-to-video](#video-to-video)
+8. [Tool reference](#tool-reference)
+9. [Settings](#settings)
+10. [Option memory](#option-memory)
+11. [Optional: stop the backend when idle](#optional-stop-the-backend-when-idle)
+12. [Troubleshooting](#troubleshooting)
+13. [Tests](#tests)
+14. [License](#license)
 
 ## How it works
 
@@ -140,6 +144,33 @@ backend (`stop`), because a running backend holds GPU memory.
 new path. A name clash keeps both files (`name-1.mp4`). If the move fails, the result carries `move_error` and the video
 stays in the backend folder. `generate` without a valid `outputDir` (absolute, existing folder) is refused before the backend starts.
 
+## Video-to-video
+
+Attach or name a clip and say what to change. `videoPath` is the clip's absolute path (Hermes saves an attached video
+to its cache and passes the path; Telegram allows up to 20 MB). Size, fps and aspect ratio follow the clip, so the five
+options do not apply. The result goes to `outputDir` as above.
+
+| You say | action | Needs from you |
+|---|---|---|
+| "Redo seconds 3–5: a dog runs in" | `retake` (`POST /api/retake`) | start and length in seconds. `mode`: `replace_audio_and_video` (default), `replace_video`, `replace_audio` |
+| "Add 4 seconds at the end" | `extend` (`POST /api/extend`) | length (2–20 s). `mode`: `end` (default) or `start` |
+| "Make it night", "colorize", "remove the people", "same motion, a robot instead" | `ic_lora` (`POST /api/ic-lora/generate`) | which effect. The agent picks the IC-LoRA from the catalog |
+
+Missing seconds return `status: needs_options` and nothing runs. The agent asks you.
+
+**IC-LoRAs.** LTX Desktop's catalog lists about 20 IC-LoRAs (day-to-night, colorization, clean-plate, deblur, restore,
+video-guide with pose/depth/canny, ...). `loras` lists them; `loras` with `loraId` returns one entry's prompt guide,
+controls and whether it needs a reference image. Weights are not bundled: `download` fetches one (300 MB – 1.7 GB).
+
+- Ungated entries (video-guide, motion-track, upscale, ...) download through the backend, including the helper
+  checkpoints some need.
+- Most entries are **gated** on Hugging Face. Accept the license once per repo while logged in with the account of the
+  local HF token (`hf auth whoami`). The backend downloads gated files only with LTX Desktop's in-app HF login, so
+  the plugin fetches them itself with the local token (`HF_TOKEN`, or `$HF_HOME/token` /
+  `~/.cache/huggingface/token`) into `models_dir/ic-loras/<id>/`. Without the license, `download` returns
+  `HTTP 403` with the repo link.
+- A download runs in the background. Call `download` again while it returns `status: downloading`.
+
 ## Tool reference
 
 One tool, `ltx_video` (toolset `ltx_video`).
@@ -148,8 +179,13 @@ One tool, `ltx_video` (toolset `ltx_video`).
 |---|---|
 | `form` | Desktop only. Writes an options form and returns a `::preview` line. **Proceed** sends the chosen values back as a hidden turn. |
 | `generate` | Needs all five options (or `useLast=true`), else returns `needs_options`. Starts the backend if it is down, then `POST /api/generate`. Returns `video_path` and a `MEDIA:` line. |
-| `status` | Reads `/api/generation/progress`. Use it after `generate` returned `status: running`. |
+| `status` | Reads `/api/generation/progress`. Use it after `generate`, `retake`, `extend` or `ic_lora` returned `status: running`. |
 | `stop` | Runs `backend_script stop` to free GPU memory and the lock. |
+| `retake` | Regenerates `startTime` … `startTime + duration` of `videoPath`. |
+| `extend` | Adds `duration` seconds to `videoPath` at `mode` = `end` / `start`. |
+| `ic_lora` | Transforms `videoPath` with catalog IC-LoRA `loraId`. Optional `controlValues`, `referenceImagePath`. |
+| `loras` | Lists the IC-LoRA catalog (`id`, `name`, `description`, `input`, `downloaded`); with `loraId`, one entry in full. |
+| `download` | Downloads IC-LoRA `loraId` (see [Video-to-video](#video-to-video)). |
 
 Request fields: `prompt` (English: scene, subject, motion, camera), `duration` (2–20 s), `resolution`
 (`540p` … `2160p`), `aspectRatio` (`21:9`, `16:9`, `3:2`, `4:3`, `1:1`, `4:5`, `9:16`), `fps` (24, 25, 48, 50), `audio`,
@@ -169,6 +205,7 @@ requested in chat.
 | `token_file` | `~/.hermes/local-ai/ltx-token` | File holding the backend's `LTX_AUTH_TOKEN` |
 | `backend_script` | empty | Script run as `start` / `stop`. Empty = you start the backend yourself |
 | `wait_s` | `360` | Seconds `generate` waits before returning `running` |
+| `models_dir` | `~/Library/Application Support/LTXDesktop/models` | The backend's models folder. Gated IC-LoRAs are saved under it |
 | `default_resolution` | `540p` | Pre-fills the form and `suggested` when nothing is named and nothing has been generated yet |
 | `default_duration` | `5` | same |
 | `default_aspect_ratio` | `16:9` | same |
@@ -235,6 +272,10 @@ LaunchAgent (`~/Library/LaunchAgents/com.example.ltx-idle-stop.plist`), loaded f
 | `status: running` for a long time | Normal for long or high-resolution clips. Keep calling `status`. |
 | Backend still running, `media-busy` lock present | Run `ltx_video stop`, or set up the idle stop above. |
 | Unit tests fail with `KeyError: 'status'` on Python 3.9 | Fixed: the plugin handles `socket.timeout` on 3.9. Update. |
+| `download` returns `HTTP 403: accept the license at https://huggingface.co/...` | Open the link, log in with the account of the local HF token (`hf auth whoami`), press **Agree**, then `download` again. |
+| `download`: `saved under ... but the backend does not see it` | `models_dir` is not the backend's models folder (`LTX_APP_DATA_DIR/models`). Fix the setting. |
+| `HTTP 409 IC_LORA_NOT_DOWNLOADED` | Run `download` for that `loraId` first. |
+| `retake` result looks like the source | Seen twice on Apple Silicon with LTX 2.5 (LTX Desktop `2ab055b`): the backend ran the full retake but the window came back nearly unchanged (pixel difference at re-encode level). The plugin sends the request as LTX Desktop does. LTX's Mac notes say local retake/extend is for LTX 2.3. Use `extend` or `ic_lora`, or retest after an LTX Desktop update. |
 
 ## Tests
 

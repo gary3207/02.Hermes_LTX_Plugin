@@ -1,7 +1,7 @@
 ---
 name: ltx-video
-description: "Use when the user asks for a local video from a prompt or photo (LTX)."
-version: 0.4.0
+description: "Use when the user asks for a local video from a prompt, photo or video (LTX)."
+version: 0.5.0
 author: gary3207
 license: MIT
 ---
@@ -31,3 +31,28 @@ Every `generate` call also passes `outputDir` = the absolute path of the project
 5. `generate` may return `status: running` (Hermes cuts a call at about 420 s): call `action=status` until it
    returns `complete`, then put the `media` line alone on its own line. Offer `action=stop` when the user is done,
    because a running backend holds GPU memory and the media lock.
+
+## Video-to-video (an input clip)
+
+`videoPath` = the absolute path of the user's clip (an attached video arrives as a cached file path). Pass
+`outputDir` as above. Size, fps and aspect ratio come from the clip, so the five options do not apply.
+
+- **Redo a part** ("3초부터 2초만 다시"): `action=retake` with `startTime` and `duration` in seconds and a prompt for
+  the new part. `mode`: `replace_audio_and_video` (default), `replace_video` or `replace_audio`.
+- **Make it longer** ("뒤로 4초 늘려줘"): `action=extend` with `duration` (2–20 s) and `mode` `end` (default) or
+  `start`.
+- The seconds must come from the user. If they are missing, `needs_options` lists them: ask, never guess.
+- Retake with LTX 2.5 on Apple Silicon has returned clips almost identical to the source. If the user reports no
+  change, say so plainly and offer `extend` or `ic_lora`. Do not retry the same retake.
+- **Transform the whole clip** (day→night, colorize, remove people, restyle by pose/depth/edges...): `action=ic_lora`.
+  1. `action=loras` lists the IC-LoRAs; pick the one that matches the request. If none fits, say so; do not
+     force one.
+  2. `action=loras loraId=<id>` returns its guide. Write the prompt from its `instructions` (most describe the
+     result scene, not a command). Pass `controlValues` for its `controls` only when the user chose a value
+     (video-guide: `{"control_type": "pose"|"depth"|"canny"}`, default pose). Pass `referenceImagePath` when it
+     needs a reference image.
+  3. If `downloaded` is false, call `action=download loraId=<id>` and repeat it while `status=downloading`.
+     An `HTTP 403` error carries a Hugging Face license link. Give that link to the user (one click on "Agree"
+     for that repo) and download again after they confirm. Do not accept the license yourself.
+  4. `action=ic_lora` with `videoPath`, `loraId` and `prompt`.
+- All three may return `status: running`: continue with `action=status` as in step 5.

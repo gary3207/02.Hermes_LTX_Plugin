@@ -1,6 +1,6 @@
 name: ltx-video
-version: 0.4.0
-description: Local text/image-to-video with LTX 2.5 through the LTX Desktop backend on this machine. No cloud calls.
+version: 0.5.0
+description: Local text/image/video-to-video with LTX 2.5 through the LTX Desktop backend on this machine (retake, extend, IC-LoRA transforms). No cloud generation.
 author: gary3207
 license: MIT
 kind: standalone
@@ -24,6 +24,10 @@ config_schema:
     type: int
     default: 360
     description: "Seconds generate waits before returning status=running (Hermes' tool deadline is 420s)"
+  models_dir:
+    type: str
+    default: "~/Library/Application Support/LTXDesktop/models"
+    description: "The backend's models folder; gated IC-LoRAs downloaded with the local HF token are saved under it"
   default_resolution:
     type: str
     default: "540p"

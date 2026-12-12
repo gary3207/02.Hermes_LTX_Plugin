@@ -4,6 +4,7 @@ import os
 import shutil
 import socket
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -11,6 +12,7 @@ from pathlib import Path
 
 DEFAULTS = {"url": "http://127.0.0.1:41954", "token_file": "~/.hermes/local-ai/ltx-token",
             "backend_script": "", "wait_s": 360,
+            "models_dir": "~/Library/Application Support/LTXDesktop/models",
             "default_resolution": "540p", "default_duration": 5, "default_aspect_ratio": "16:9",
             "default_fps": 24, "default_audio": True}
 # request field -> plugin setting that supplies its value when the user named none
@@ -23,6 +25,7 @@ FORM_OPTIONS = {"resolution": ["540p", "720p", "1080p"], "duration": [2, 3, 4, 5
 GEN_FIELDS = ("prompt", "duration", "resolution", "aspectRatio", "fps", "audio", "model",
               "cameraMotion", "imagePath", "lastImagePath", "seed")
 _ctx = None
+_downloads = {}  # loraId -> running direct HF download of a gated IC-LoRA
 
 SCHEMA = {
     "name": "ltx_video",
@@ -38,12 +41,18 @@ SCHEMA = {
         "line; the user's Proceed click arrives as a hidden turn 'ltx-video generate {json}') or, without widgets, "
         "ask the user in text. generate also needs outputDir = the absolute path of the project folder this "
         "session works in (your current working directory); the finished mp4 is moved there. "
-        "Write the prompt in English, describing scene, subject, motion and camera."),
+        "Write the prompt in English, describing scene, subject, motion and camera. "
+        "Video-to-video (input clip = videoPath, also needs outputDir; size/fps follow the clip): "
+        "action=retake regenerates startTime..startTime+duration seconds of the clip; action=extend adds duration "
+        "seconds at mode=end (default) or start; action=ic_lora transforms the whole clip with a catalog IC-LoRA "
+        "(loraId; e.g. day-to-night, colorization, clean-plate, video-guide). action=loras lists the IC-LoRAs (with "
+        "loraId: its prompt guide); action=download fetches one (call again while status=downloading)."),
     "parameters": {"type": "object", "properties": {
-        "action": {"type": "string", "enum": ["generate", "form", "status", "stop"]},
+        "action": {"type": "string",
+                   "enum": ["generate", "form", "status", "stop", "retake", "extend", "ic_lora", "loras", "download"]},
         "prompt": {"type": "string"},
         "duration": {"type": "integer", "enum": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20],
-                     "description": "seconds, default 5"},
+                     "description": "seconds, default 5; retake/extend: length of the new part (user-stated)"},
         "resolution": {"type": "string", "enum": ["540p", "720p", "1080p", "1440p", "2160p"],
                        "description": "default 540p (fastest)"},
         "aspectRatio": {"type": "string", "enum": ["21:9", "16:9", "3:2", "4:3", "1:1", "4:5", "9:16"]},
@@ -57,6 +66,19 @@ SCHEMA = {
         "outputDir": {"type": "string",
                       "description": "absolute path of the session's project folder (current working directory); "
                                      "required by generate, the finished video is moved there"},
+        "videoPath": {"type": "string", "description": "absolute path of the input clip (retake/extend/ic_lora; "
+                                                       "an image for image-input IC-LoRAs)"},
+        "startTime": {"type": "number", "description": "retake: start second of the part to regenerate"},
+        "mode": {"type": "string",
+                 "enum": ["replace_audio_and_video", "replace_video", "replace_audio", "start", "end"],
+                 "description": "retake: replace_* (default replace_audio_and_video); extend: start or end (default)"},
+        "loraId": {"type": "string", "description": "IC-LoRA catalog id (ic_lora, download, loras)"},
+        "controlValues": {"type": "object", "description": "ic_lora: values for the IC-LoRA's controls (action=loras "
+                                                            "loraId=... lists them); pass only what the user chose",
+                          "properties": {"control_type": {"type": "string", "enum": ["pose", "depth", "canny"],
+                                                          "description": "video-guide"},
+                                         "duration": {"type": "integer", "description": "ingredients, seconds"}}},
+        "referenceImagePath": {"type": "string", "description": "ic_lora: reference image, for IC-LoRAs that take one"},
     }, "required": ["action"]},
 }
 
@@ -167,31 +189,181 @@ def _generate(args):
         return _out(status="needs_options", missing=missing, suggested=_values(args),
                     hint="not generated: ask the user for the missing options (form on desktop, text otherwise), "
                          "or call again with useLast=true only if the user asked to reuse the previous settings")
+    body = {k: v for k, v in _values(args).items() if k != "prompt" or v}
+    body.update({k: args[k] for k in GEN_FIELDS if args.get(k) is not None})
+    return _job("/api/generate", body, args, lambda: _remember(body))
+
+
+def _ensure_up():
+    """None when the backend answers (starting it with backend_script if needed), else the error JSON."""
+    if _up():
+        return None
+    log = _script("start")
+    if log is None:
+        return _out(error="LTX backend is not reachable (check url/token_file) and backend_script is not set",
+                    url=_cfg("url"), token_file=_cfg("token_file"))
+    return None if _up() else _out(error="LTX backend did not come up", log=log)
+
+
+def _job(path, body, args, sent=lambda: None):
+    """POST one video job; the finished mp4 goes to outputDir. sent() runs once the backend accepted the job."""
     outdir = _outdir(args)
     if outdir is None:
         return _out(error="outputDir must be the absolute path of an existing folder: pass the session's project "
                           "folder (current working directory)", outputDir=args.get("outputDir"))
-    if not _up():
-        log = _script("start")
-        if log is None:
-            return _out(error="LTX backend is not reachable (check url/token_file) and backend_script is not set",
-                        url=_cfg("url"), token_file=_cfg("token_file"))
-        if not _up():
-            return _out(error="LTX backend did not come up", log=log)
+    err = _ensure_up()
+    if err:
+        return err
     _pending(outdir)
-    body = {k: v for k, v in _values(args).items() if k != "prompt" or v}
-    body.update({k: args[k] for k in GEN_FIELDS if args.get(k) is not None})
     try:
-        resp = _call("POST", "/api/generate", body, timeout=float(_cfg("wait_s")))
+        resp = _call("POST", path, body, timeout=float(_cfg("wait_s")))
     except (TimeoutError, socket.timeout):  # socket.timeout is not TimeoutError before 3.10; the backend keeps generating after the client gives up
-        _remember(body)
+        sent()
         return _out(status="running", hint="call ltx_video action=status until complete")
     except urllib.error.HTTPError as e:
         return _out(error=f"HTTP {e.code}", detail=e.read().decode(errors="replace")[:1500])
-    _remember(body)
+    sent()
     if resp.get("status") == "complete":
         return _done(resp.get("video_path"), outdir)
     return _out(**resp)
+
+
+def _input(args, key="videoPath"):
+    p = str(args.get(key) or "")
+    return p if os.path.isabs(p) and os.path.isfile(p) else None
+
+
+def _edit(action, args):
+    """retake / extend: the size and fps come from the clip, so only the part's timing must be stated."""
+    video = _input(args)
+    if video is None:
+        return _out(error="videoPath must be the absolute path of an existing video file", videoPath=args.get("videoPath"))
+    missing = [k for k in (("startTime", "duration") if action == "retake" else ("duration",)) if args.get(k) is None]
+    if missing:
+        return _out(status="needs_options", missing=missing,
+                    hint="not generated: ask the user for the missing values (seconds), never guess them")
+    body = {"video_path": video, "duration": float(args["duration"]), "prompt": str(args.get("prompt") or "")}
+    if action == "retake":
+        body["start_time"] = float(args["startTime"])
+    if args.get("mode"):
+        body["mode"] = args["mode"]
+    return _job(f"/api/{action}", body, args)
+
+
+def _ic_lora(args):
+    src = _input(args)
+    if src is None:
+        return _out(error="videoPath must be the absolute path of an existing input file", videoPath=args.get("videoPath"))
+    if not args.get("loraId"):
+        return _out(error="loraId is required: pick one from action=loras")
+    body = {"ic_lora_id": args["loraId"], "input_path": src, "prompt": str(args.get("prompt") or ""),
+            "conditioning_type": "canny",  # required by the request model, unused when ic_lora_id is set
+            "control_values": args.get("controlValues") or {}}
+    if args.get("referenceImagePath"):
+        ref = _input(args, "referenceImagePath")
+        if ref is None:
+            return _out(error="referenceImagePath must be the absolute path of an existing image")
+        body["images"] = [{"path": ref, "frame": 0, "strength": 1.0}]
+    return _job("/api/ic-lora/generate", body, args)
+
+
+def _catalog():
+    return [dict(e["ic_lora"], downloaded=e["downloaded"]) for e in _call("GET", "/api/ic-loras")["ic_loras"]]
+
+
+def _loras(args):
+    err = _ensure_up()
+    if err:
+        return err
+    items = _catalog()
+    if args.get("loraId"):
+        item = next((i for i in items if i["id"] == args["loraId"]), None)
+        if item is None:
+            return _out(error=f"unknown loraId {args['loraId']!r}", known=[i["id"] for i in items])
+        keep = ("id", "name", "description", "input", "downloaded", "instructions", "controls", "allows_empty_prompt",
+                "reference_image_required", "allows_reference_image", "trigger")
+        return _out(**{k: item.get(k) for k in keep})
+    return _out(ic_loras=[{"id": i["id"], "name": i["name"], "description": i["description"],
+                           "input": i["input"]["kind"], "downloaded": i["downloaded"]} for i in items])
+
+
+def _wait(check):
+    """Poll check() until its status leaves 'downloading' or wait_s passes (the caller asks again later)."""
+    end = time.time() + float(_cfg("wait_s"))
+    while True:
+        r = check()
+        if r["status"] != "downloading" or time.time() >= end:
+            return r
+        time.sleep(2)
+
+
+def _hf_token():
+    token = os.environ.get("HF_TOKEN")
+    if token:
+        return token
+    return (Path(os.environ.get("HF_HOME") or "~/.cache/huggingface").expanduser() / "token").read_text().strip()
+
+
+def _hf_fetch(repo, filename, dest, state):
+    """Gated repos: the backend downloads them only with its in-app HF login, so use the local HF CLI token."""
+    part = dest.with_name(dest.name + ".part")
+    try:
+        req = urllib.request.Request(f"https://huggingface.co/{repo}/resolve/main/{filename}")
+        req.add_unredirected_header("Authorization", f"Bearer {_hf_token()}")  # not sent on to the CDN redirect
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with open(part, "wb") as f:
+                shutil.copyfileobj(resp, f, 1 << 20)
+        part.replace(dest)  # the backend counts the file as installed only once the whole file is in place
+    except urllib.error.HTTPError as e:
+        state["error"] = f"HTTP {e.code}" + (
+            f": accept the license at https://huggingface.co/{repo} with the account of the local HF token "
+            "(hf auth whoami), then download again" if e.code in (401, 403) else "")
+    except OSError as e:
+        part.unlink(missing_ok=True)  # a cut download would otherwise leave up to ~1.7 GB behind
+        state["error"] = f"{type(e).__name__}: {e}"
+
+
+def _download(args):
+    lid = args.get("loraId")
+    err = _ensure_up()
+    if err:
+        return err
+    item = next((i for i in _catalog() if i["id"] == lid), None)
+    if item is None:
+        return _out(error=f"unknown loraId {lid!r}: pick one from action=loras")
+    if item["downloaded"]:
+        return _out(status="complete", loraId=lid)
+    variants = item["download"]["variants"]
+    variant = next((v for v in variants if v.get("base_model") == "LTX-2.5"), variants[0])
+    if not item["requires_hf_login"]:  # the backend also fetches the helper checkpoints some entries need
+        active = _call("GET", "/api/ic-loras/download/active")
+        sid = active.get("session_id") if active.get("ic_lora_id") == lid else None
+        sid = sid or _call("POST", "/api/ic-loras/download", {"ic_lora_id": lid, "variant_id": variant["id"]})["sessionId"]
+        p = _wait(lambda: _call("GET", f"/api/ic-loras/download/progress?sessionId={sid}"))
+        return _out(loraId=lid, **{k: p.get(k) for k in ("status", "progress", "error")})
+    state = _downloads.get(lid)
+    if state is None:
+        dest = Path(_cfg("models_dir")).expanduser() / "ic-loras" / lid / variant["filename"]
+        repo = variant.get("repo_id") or item["download"]["repo_id"]
+        # shortcut: a daemon thread in this process; a restart loses it and the next download starts over
+        state = _downloads[lid] = {"error": None, "part": dest.with_name(dest.name + ".part"),
+                                   "size": variant["size_bytes"]}
+        state["thread"] = threading.Thread(target=_hf_fetch, args=(repo, variant["filename"], dest, state), daemon=True)
+        state["thread"].start()
+
+    def check():
+        if state["thread"].is_alive():
+            size = state["part"].stat().st_size if state["part"].exists() else 0
+            return {"status": "downloading", "progress": round(100 * size / state["size"], 1)}
+        _downloads.pop(lid, None)
+        if state["error"]:
+            return {"status": "error", "error": state["error"]}
+        if not next(i for i in _catalog() if i["id"] == lid)["downloaded"]:
+            return {"status": "error", "error": f"saved under {_cfg('models_dir')} but the backend does not see it: "
+                                                "set models_dir to the backend's models folder"}
+        return {"status": "complete"}
+    return _out(loraId=lid, **_wait(check))
 
 
 def _values(args):
@@ -245,6 +417,14 @@ def _handler(args, **_):
             return _status(args)
         if action == "stop":
             return _stop()
+        if action in ("retake", "extend"):
+            return _edit(action, args)
+        if action == "ic_lora":
+            return _ic_lora(args)
+        if action == "loras":
+            return _loras(args)
+        if action == "download":
+            return _download(args)
         return _out(error=f"unknown action {action!r}")
     except FileNotFoundError as e:
         return _out(error=f"missing file: {e.filename}")
@@ -258,4 +438,4 @@ def register(ctx):
     ctx.register_tool(name="ltx_video", toolset="ltx_video", schema=SCHEMA, handler=_handler,
                       emoji="🎬", description="Local LTX 2.5 video generation")
     ctx.register_skill("ltx-video", Path(__file__).parent / "skills" / "ltx-video" / "SKILL.md",
-                       description="Use when the user asks for a local video from a prompt (LTX).")
+                       description="Use when the user asks for a local video from a prompt, photo or video (LTX).")

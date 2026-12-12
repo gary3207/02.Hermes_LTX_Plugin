@@ -14,9 +14,24 @@ spec = importlib.util.spec_from_file_location("ltx_video", Path(__file__).parent
 plugin = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plugin)
 
-STATE = {"delay": 0, "bodies": [], "auth": [], "src": ""}  # src: folder the fake backend "writes" to
+STATE = {"delay": 0, "bodies": [], "paths": [], "auth": [], "src": "", "models": ""}  # src: folder the fake backend "writes" to
 # generate only runs when the user stated all five options (or useLast)
 ALL = dict(resolution="540p", duration=5, aspectRatio="16:9", fps=24, audio=True)
+CATALOG = [  # id, gated, variants
+    ("day-to-night", True, [{"id": "ltx-2.3__d", "base_model": "LTX-2.3", "filename": "d23.safetensors", "size_bytes": 4},
+                            {"id": "ltx-2.5__d", "base_model": "LTX-2.5", "filename": "d25.safetensors", "size_bytes": 4,
+                             "repo_id": "Lightricks/D25"}]),
+    ("video-guide", False, [{"id": "ltx-2.3__vg", "base_model": "LTX-2.3", "filename": "vg.safetensors", "size_bytes": 4}]),
+]
+
+
+def catalog():
+    """Like the backend: an entry counts as downloaded once one variant's file is in models/ic-loras/<id>/."""
+    return {"ic_loras": [{"ic_lora": {"id": i, "name": i, "description": "d", "input": {"kind": "video"},
+                                      "requires_hf_login": gated, "instructions": [], "controls": [],
+                                      "download": {"repo_id": f"Lightricks/{i}", "variants": v}},
+                          "downloaded": any(Path(STATE["models"], "ic-loras", i, x["filename"]).exists() for x in v)}
+                         for i, gated, v in CATALOG]}
 
 
 class Fake(BaseHTTPRequestHandler):
@@ -34,11 +49,20 @@ class Fake(BaseHTTPRequestHandler):
         STATE["auth"].append(self.headers.get("Authorization"))
         if self.path == "/health":
             return self._send(200, {"status": "ok"})
+        if self.path == "/api/ic-loras":
+            return self._send(200, catalog())
+        if self.path == "/api/ic-loras/download/active":
+            return self._send(200, {"session_id": None, "ic_lora_id": None})
+        if self.path.startswith("/api/ic-loras/download/progress?sessionId=s1"):
+            return self._send(200, {"status": "complete", "progress": 100.0})
         self._send(200, {"status": "complete", "phase": "done", "progress": 100, "result": f"{STATE['src']}/b.mp4"})
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         STATE["bodies"].append(body)
+        STATE["paths"].append(self.path)
+        if self.path == "/api/ic-loras/download":
+            return self._send(200, {"status": "started", "sessionId": "s1"})
         if body.get("resolution") == "bad":
             return self._send(422, {"detail": "resolution invalid"})
         time.sleep(STATE["delay"])
@@ -68,7 +92,7 @@ class PluginTest(unittest.TestCase):
         cls.tmp.cleanup()
 
     def setUp(self):
-        STATE.update(delay=0, bodies=[], auth=[])
+        STATE.update(delay=0, bodies=[], paths=[], auth=[])
         home = tempfile.TemporaryDirectory()  # last.json must not leak between tests or into ~/.hermes
         self.addCleanup(home.cleanup)
         patcher = unittest.mock.patch.dict("os.environ", {"HERMES_HOME": home.name})
@@ -82,9 +106,12 @@ class PluginTest(unittest.TestCase):
         for name in ("a.mp4", "b.mp4"):
             (self.src / name).write_bytes(b"mp4")
         STATE["src"] = str(self.src)
+        self.clip = Path(work.name, "in.mp4")
+        self.clip.write_bytes(b"clip")
+        STATE["models"] = plugin._ctx.settings["models_dir"] = str(Path(work.name, "models"))
 
     def run_tool(self, **args):
-        if args.get("action") == "generate":
+        if args.get("action") in ("generate", "retake", "extend", "ic_lora"):
             args.setdefault("outputDir", str(self.out))
         return json.loads(plugin._handler(args))
 
@@ -184,6 +211,68 @@ class PluginTest(unittest.TestCase):
     def test_rejected_generate_is_not_remembered(self):
         self.run_tool(action="generate", prompt="x", **{**ALL, "resolution": "bad"})
         self.assertEqual(self.run_tool(action="form", prompt="y")["values"]["resolution"], "540p")
+
+    def test_retake_and_extend_send_the_clip_and_move_the_result(self):
+        r = self.run_tool(action="retake", videoPath=str(self.clip), startTime=1.5, duration=2, prompt="rain",
+                          mode="replace_video")
+        self.assertEqual(r["video_path"], str(self.out / "a.mp4"))
+        self.run_tool(action="extend", videoPath=str(self.clip), duration=4)
+        self.assertEqual(STATE["paths"], ["/api/retake", "/api/extend"])
+        self.assertEqual(STATE["bodies"], [
+            {"video_path": str(self.clip), "duration": 2.0, "prompt": "rain", "start_time": 1.5, "mode": "replace_video"},
+            {"video_path": str(self.clip), "duration": 4.0, "prompt": ""}])
+
+    def test_edit_needs_the_clip_and_its_timing_before_the_backend(self):
+        self.assertIn("videoPath", self.run_tool(action="retake", videoPath="in.mp4", startTime=0, duration=2)["error"])
+        r = self.run_tool(action="retake", videoPath=str(self.clip), duration=2)
+        self.assertEqual((r["status"], r["missing"]), ("needs_options", ["startTime"]))
+        self.assertEqual(self.run_tool(action="extend", videoPath=str(self.clip))["missing"], ["duration"])
+        self.assertEqual((STATE["bodies"], STATE["auth"]), ([], []))
+
+    def test_ic_lora_request(self):
+        ref = Path(self.tmp.name, "ref.png")
+        ref.write_bytes(b"png")
+        self.run_tool(action="ic_lora", videoPath=str(self.clip), loraId="video-guide", prompt="a robot dancing",
+                      controlValues={"control_type": "depth"}, referenceImagePath=str(ref))
+        self.assertEqual(STATE["paths"], ["/api/ic-lora/generate"])
+        self.assertEqual(STATE["bodies"][0], {
+            "ic_lora_id": "video-guide", "input_path": str(self.clip), "prompt": "a robot dancing",
+            "conditioning_type": "canny", "control_values": {"control_type": "depth"},
+            "images": [{"path": str(ref), "frame": 0, "strength": 1.0}]})
+        self.assertIn("loraId", self.run_tool(action="ic_lora", videoPath=str(self.clip))["error"])
+
+    def test_loras_lists_the_catalog_and_one_entry_in_full(self):
+        self.assertEqual([i["id"] for i in self.run_tool(action="loras")["ic_loras"]], ["day-to-night", "video-guide"])
+        self.assertEqual(self.run_tool(action="loras", loraId="video-guide")["instructions"], [])
+        self.assertIn("known", self.run_tool(action="loras", loraId="nope"))
+
+    def test_ungated_download_goes_through_the_backend(self):
+        self.assertEqual(self.run_tool(action="download", loraId="video-guide"),
+                         {"loraId": "video-guide", "status": "complete", "progress": 100.0, "error": None})
+        self.assertEqual(STATE["bodies"], [{"ic_lora_id": "video-guide", "variant_id": "ltx-2.3__vg"}])
+
+    def test_gated_download_fetches_the_ltx_2_5_variant_itself(self):
+        calls = []
+
+        def fetch(repo, filename, dest, state):
+            calls.append((repo, filename, dest))
+            dest.parent.mkdir(parents=True)
+            dest.write_bytes(b"lora")
+
+        with unittest.mock.patch.object(plugin, "_hf_fetch", fetch):
+            r = self.run_tool(action="download", loraId="day-to-night")
+        self.assertEqual(r, {"loraId": "day-to-night", "status": "complete"})
+        self.assertEqual(calls, [("Lightricks/D25", "d25.safetensors",
+                                  Path(STATE["models"], "ic-loras", "day-to-night", "d25.safetensors"))])
+        self.assertEqual(self.run_tool(action="download", loraId="day-to-night")["status"], "complete")  # already there
+
+    def test_gated_download_without_license_names_the_repo(self):
+        err = plugin.urllib.error.HTTPError("u", 403, "Forbidden", {}, None)
+        state = {"error": None}
+        with unittest.mock.patch.object(plugin.urllib.request, "urlopen", side_effect=err), \
+                unittest.mock.patch.dict("os.environ", {"HF_TOKEN": "t"}):
+            plugin._hf_fetch("Lightricks/D25", "d25.safetensors", Path(STATE["models"], "x", "d25.safetensors"), state)
+        self.assertIn("https://huggingface.co/Lightricks/D25", state["error"])
 
 
 if __name__ == "__main__":

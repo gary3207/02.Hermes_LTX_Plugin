@@ -2,10 +2,13 @@
 
 [English](README.md) · **한국어**
 
-Hermes Agent 플러그인 **`ltx-video`**: 채팅 프롬프트로 LTX 2.5(Lightricks) 영상을 **로컬에서** 만듭니다.
-[LTX Desktop](https://github.com/Lightricks/LTX-Desktop)의 백엔드(`backend/ltx2_server.py`)를 사용하며, 데이터가 컴퓨터 밖으로 나가지 않습니다.
+Hermes Agent 플러그인 **`ltx-video`**: 채팅 프롬프트, 사진, 기존 영상으로 LTX 2.5(Lightricks) 영상을 **로컬에서** 만듭니다.
+[LTX Desktop](https://github.com/Lightricks/LTX-Desktop)의 백엔드(`backend/ltx2_server.py`)를 사용합니다. 생성은 이 컴퓨터에서만 하며,
+IC-LoRA 가중치만 Hugging Face에서 한 번씩 내려받습니다.
 
 Mac Studio(M5 Ultra, 512GB)에서 테스트했습니다. 5초, 540p(1024×576, 24fps, 오디오 포함) 영상에 약 90초가 걸립니다.
+5초짜리 1080p 영상 기준으로 `extend` 2초 추가는 약 12분, `ic_lora` video-guide(출력 768×384)는 약 80초 걸렸습니다.
+`retake`는 실행은 되지만(2초 구간에 약 9분) 결과가 원본과 거의 같았습니다. [문제 해결](#문제-해결)을 참고하세요.
 
 ## 목차
 
@@ -15,13 +18,14 @@ Mac Studio(M5 Ultra, 512GB)에서 테스트했습니다. 5초, 540p(1024×576, 2
 4. [2단계 – 시작/종료 스크립트 작성](#2단계--시작종료-스크립트-작성)
 5. [3단계 – 플러그인 설치](#3단계--플러그인-설치)
 6. [사용법](#사용법)
-7. [도구 레퍼런스](#도구-레퍼런스)
-8. [설정](#설정)
-9. [옵션 기억](#옵션-기억)
-10. [선택: 유휴 시 백엔드 자동 종료](#선택-유휴-시-백엔드-자동-종료)
-11. [문제 해결](#문제-해결)
-12. [테스트](#테스트)
-13. [라이선스](#라이선스)
+7. [비디오 → 비디오](#비디오--비디오)
+8. [도구 레퍼런스](#도구-레퍼런스)
+9. [설정](#설정)
+10. [옵션 기억](#옵션-기억)
+11. [선택: 유휴 시 백엔드 자동 종료](#선택-유휴-시-백엔드-자동-종료)
+12. [문제 해결](#문제-해결)
+13. [테스트](#테스트)
+14. [라이선스](#라이선스)
 
 ## 동작 방식
 
@@ -139,6 +143,31 @@ hermes config set plugins.entries.ltx-video.settings.backend_script /absolute/pa
 새 경로를 반환합니다. 같은 이름이 있으면 두 파일을 모두 남깁니다(`이름-1.mp4`). 옮기기에 실패하면 결과에 `move_error`가 붙고
 영상은 백엔드 폴더에 그대로 남습니다. 올바른 `outputDir`(존재하는 폴더의 절대 경로)가 없으면 백엔드를 시작하기 전에 거부합니다.
 
+## 비디오 → 비디오
+
+영상을 첨부하거나 경로를 알려주고 바꿀 내용을 말하면 됩니다. `videoPath`는 영상의 절대 경로입니다. 첨부한 영상은 Hermes가
+캐시에 저장하고 그 경로를 넘깁니다(텔레그램은 20MB까지). 크기·fps·화면 비율은 원본을 따르므로 5가지 옵션은 묻지 않습니다.
+결과는 위와 같이 `outputDir`로 옮겨집니다.
+
+| 요청 예 | action | 사용자가 정해야 할 것 |
+|---|---|---|
+| "3~5초 구간을 다시: 강아지가 뛰어든다" | `retake` (`POST /api/retake`) | 시작 초와 길이(초). `mode`: `replace_audio_and_video`(기본), `replace_video`, `replace_audio` |
+| "뒤로 4초 늘려줘" | `extend` (`POST /api/extend`) | 길이(2~20초). `mode`: `end`(기본) 또는 `start` |
+| "밤으로 바꿔줘", "컬러로", "사람 지워줘", "같은 동작으로 로봇이 하게" | `ic_lora` (`POST /api/ic-lora/generate`) | 원하는 효과. 에이전트가 카탈로그에서 IC-LoRA를 고릅니다 |
+
+초 값이 빠지면 `status: needs_options`를 반환하고 아무것도 실행하지 않습니다. 에이전트가 사용자에게 묻습니다.
+
+**IC-LoRA.** LTX Desktop 카탈로그에는 IC-LoRA가 약 20종 있습니다(day-to-night, colorization, clean-plate, deblur, restore,
+pose/depth/canny를 쓰는 video-guide 등). `loras`는 목록을, `loras`에 `loraId`를 주면 그 항목의 프롬프트 안내·컨트롤·참조 이미지
+필요 여부를 반환합니다. 가중치는 포함되어 있지 않습니다. `download`로 하나씩 받습니다(300MB~1.7GB).
+
+- 약관 동의가 필요 없는 항목(video-guide, motion-track, upscale 등)은 백엔드가 받습니다. 일부 항목에 필요한 보조 체크포인트도 함께 받습니다.
+- 대부분은 Hugging Face에서 **약관 동의가 필요한(gated)** 저장소입니다. 로컬 HF 토큰의 계정(`hf auth whoami`)으로 로그인해 저장소마다
+  한 번 동의하세요. 백엔드는 이런 파일을 LTX Desktop 앱의 HF 로그인으로만 받으므로, 플러그인이 로컬 토큰(`HF_TOKEN`, 또는
+  `$HF_HOME/token` / `~/.cache/huggingface/token`)으로 직접 `models_dir/ic-loras/<id>/`에 받습니다. 동의 전에는 `download`가
+  저장소 링크와 함께 `HTTP 403`을 반환합니다.
+- 다운로드는 백그라운드에서 진행됩니다. `status: downloading`이 나오는 동안 `download`를 다시 호출하세요.
+
 ## 도구 레퍼런스
 
 도구는 `ltx_video` 하나입니다(toolset `ltx_video`).
@@ -147,8 +176,13 @@ hermes config set plugins.entries.ltx-video.settings.backend_script /absolute/pa
 |---|---|
 | `form` | 데스크톱 전용. 옵션 폼을 만들고 `::preview` 줄을 반환합니다. **Proceed**를 누르면 선택값이 숨은 메시지로 돌아옵니다. |
 | `generate` | 5가지 옵션이 모두 있어야 하며(또는 `useLast=true`) 아니면 `needs_options`를 반환합니다. 백엔드가 꺼져 있으면 시작하고 `POST /api/generate`를 보냅니다. `video_path`와 `MEDIA:` 줄을 반환합니다. |
-| `status` | `/api/generation/progress`를 읽습니다. `generate`가 `status: running`을 반환한 뒤에 씁니다. |
+| `status` | `/api/generation/progress`를 읽습니다. `generate`, `retake`, `extend`, `ic_lora`가 `status: running`을 반환한 뒤에 씁니다. |
 | `stop` | `backend_script stop`을 실행해 GPU 메모리와 잠금을 풉니다. |
+| `retake` | `videoPath`의 `startTime` … `startTime + duration` 구간을 다시 만듭니다. |
+| `extend` | `videoPath`의 `mode` = `end` / `start` 쪽에 `duration`초를 덧붙입니다. |
+| `ic_lora` | 카탈로그 IC-LoRA `loraId`로 `videoPath`를 변환합니다. 선택: `controlValues`, `referenceImagePath`. |
+| `loras` | IC-LoRA 카탈로그(`id`, `name`, `description`, `input`, `downloaded`)를 나열합니다. `loraId`를 주면 그 항목 전체를 반환합니다. |
+| `download` | IC-LoRA `loraId`를 받습니다([비디오 → 비디오](#비디오--비디오) 참조). |
 
 요청 필드: `prompt`(영어로, 장면·피사체·움직임·카메라), `duration`(2~20초), `resolution`(`540p` … `2160p`),
 `aspectRatio`(`21:9`, `16:9`, `3:2`, `4:3`, `1:1`, `4:5`, `9:16`), `fps`(24, 25, 48, 50), `audio`, `cameraMotion`,
@@ -167,6 +201,7 @@ hermes config set plugins.entries.ltx-video.settings.backend_script /absolute/pa
 | `token_file` | `~/.hermes/local-ai/ltx-token` | 백엔드의 `LTX_AUTH_TOKEN`을 담은 파일 |
 | `backend_script` | 비어 있음 | `start` / `stop`으로 실행할 스크립트. 비어 있으면 백엔드를 직접 시작해야 합니다 |
 | `wait_s` | `360` | `generate`가 `running`을 반환하기 전까지 기다리는 초 |
+| `models_dir` | `~/Library/Application Support/LTXDesktop/models` | 백엔드의 모델 폴더. gated IC-LoRA를 이 아래에 저장합니다 |
 | `default_resolution` | `540p` | 지정한 값이 없고 아직 생성한 적이 없을 때 폼과 `suggested`의 미리 채움 값 |
 | `default_duration` | `5` | 위와 같음 |
 | `default_aspect_ratio` | `16:9` | 위와 같음 |
@@ -233,6 +268,10 @@ LaunchAgent(`~/Library/LaunchAgents/com.example.ltx-idle-stop.plist`)는 Hermes 
 | `status: running`이 오래 감 | 긴 영상이나 고해상도에서는 정상입니다. `status`를 계속 조회하세요. |
 | 백엔드가 계속 실행 중이고 `media-busy` 잠금이 있음 | `ltx_video stop`을 실행하거나 위의 유휴 자동 종료를 설정하세요. |
 | Python 3.9에서 단위 테스트가 `KeyError: 'status'`로 실패 | 수정됨: 플러그인이 3.9에서도 `socket.timeout`을 처리합니다. 업데이트하세요. |
+| `download`가 `HTTP 403: accept the license at https://huggingface.co/...` 반환 | 링크를 열고 로컬 HF 토큰의 계정(`hf auth whoami`)으로 로그인해 **Agree**를 누른 뒤 `download`를 다시 호출하세요. |
+| `download`: `saved under ... but the backend does not see it` | `models_dir`가 백엔드의 모델 폴더(`LTX_APP_DATA_DIR/models`)와 다릅니다. 설정을 고치세요. |
+| `HTTP 409 IC_LORA_NOT_DOWNLOADED` | 그 `loraId`로 `download`를 먼저 실행하세요. |
+| `retake` 결과가 원본과 거의 같음 | Apple Silicon + LTX 2.5(LTX Desktop `2ab055b`)에서 두 번 확인했습니다. 백엔드는 retake를 끝까지 실행했지만 해당 구간이 거의 그대로 돌아왔습니다(픽셀 차이가 재인코딩 수준). 플러그인은 LTX Desktop과 같은 방식으로 요청합니다. LTX의 Mac 안내에는 로컬 retake/extend가 LTX 2.3용이라고 되어 있습니다. `extend`나 `ic_lora`를 쓰거나, LTX Desktop 업데이트 후 다시 확인하세요. |
 
 ## 테스트
 
