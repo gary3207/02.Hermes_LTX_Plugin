@@ -1,6 +1,7 @@
 """ltx-video: local LTX 2.5 video generation via the LTX Desktop backend (ltx2_server.py)."""
 import json
 import os
+import shutil
 import socket
 import subprocess
 import time
@@ -35,7 +36,8 @@ SCHEMA = {
         "settings; otherwise it returns status=needs_options and does not start the backend. In that case call "
         "action=form (desktop; it writes an options form and returns a `show` ::preview line to put alone on its own "
         "line; the user's Proceed click arrives as a hidden turn 'ltx-video generate {json}') or, without widgets, "
-        "ask the user in text. "
+        "ask the user in text. generate also needs outputDir = the absolute path of the project folder this "
+        "session works in (your current working directory); the finished mp4 is moved there. "
         "Write the prompt in English, describing scene, subject, motion and camera."),
     "parameters": {"type": "object", "properties": {
         "action": {"type": "string", "enum": ["generate", "form", "status", "stop"]},
@@ -52,6 +54,9 @@ SCHEMA = {
         "lastImagePath": {"type": "string", "description": "absolute path of an end image"},
         "seed": {"type": "integer"},
         "useLast": {"type": "boolean", "description": "only when the user said to reuse the previous settings"},
+        "outputDir": {"type": "string",
+                      "description": "absolute path of the session's project folder (current working directory); "
+                                     "required by generate, the finished video is moved there"},
     }, "required": ["action"]},
 }
 
@@ -110,9 +115,47 @@ def _script(action):
     return (done.stdout + done.stderr)[-1500:]
 
 
-def _done(result):
+def _pending(outdir=None):
+    """Target folder of the latest generate, so status calls (also repeated ones) move or find its file."""
+    f = _store() / "pending.json"
+    if outdir is None:
+        try:
+            return json.loads(f.read_text()).get("outputDir")
+        except (OSError, ValueError):
+            return None
+    _store().mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"outputDir": outdir}))
+
+
+def _move(path, outdir):
+    """Move the backend's mp4 into the project folder; keep both files on a name clash."""
+    src = Path(path)
+    dest = Path(outdir) / src.name
+    if not src.exists() and dest.exists():  # a repeated status call after the file was already moved
+        return str(dest)
+    n = 1
+    while dest.exists():
+        dest = Path(outdir) / f"{src.stem}-{n}{src.suffix}"
+        n += 1
+    return shutil.move(str(src), str(dest))  # copy+delete across volumes, so a failure leaves the source intact
+
+
+def _done(result, outdir=None):
     path = result if isinstance(result, str) else (result or [None])[0]
-    return _out(status="complete", video_path=path, media=f"MEDIA:{path}")
+    extra = {}
+    if path and outdir:
+        try:
+            path = str(_move(path, outdir))
+        except OSError as e:
+            extra["move_error"] = f"{type(e).__name__}: {e}"  # the video stays where the backend wrote it
+    return _out(status="complete", video_path=path, media=f"MEDIA:{path}", **extra)
+
+
+def _outdir(args):
+    d = str(args.get("outputDir") or "")
+    if not (os.path.isabs(d) and os.path.isdir(d)):
+        return None
+    return d
 
 
 def _generate(args):
@@ -124,6 +167,10 @@ def _generate(args):
         return _out(status="needs_options", missing=missing, suggested=_values(args),
                     hint="not generated: ask the user for the missing options (form on desktop, text otherwise), "
                          "or call again with useLast=true only if the user asked to reuse the previous settings")
+    outdir = _outdir(args)
+    if outdir is None:
+        return _out(error="outputDir must be the absolute path of an existing folder: pass the session's project "
+                          "folder (current working directory)", outputDir=args.get("outputDir"))
     if not _up():
         log = _script("start")
         if log is None:
@@ -131,6 +178,7 @@ def _generate(args):
                         url=_cfg("url"), token_file=_cfg("token_file"))
         if not _up():
             return _out(error="LTX backend did not come up", log=log)
+    _pending(outdir)
     body = {k: v for k, v in _values(args).items() if k != "prompt" or v}
     body.update({k: args[k] for k in GEN_FIELDS if args.get(k) is not None})
     try:
@@ -142,7 +190,7 @@ def _generate(args):
         return _out(error=f"HTTP {e.code}", detail=e.read().decode(errors="replace")[:1500])
     _remember(body)
     if resp.get("status") == "complete":
-        return _done(resp.get("video_path"))
+        return _done(resp.get("video_path"), outdir)
     return _out(**resp)
 
 
@@ -170,12 +218,12 @@ def _form(args):
     return _out(path=str(out), show=f'::preview{{file="{out.as_posix()}"}}', values=values)
 
 
-def _status():
+def _status(args):
     if not _up():
         return _out(status="backend_down")
     p = _call("GET", "/api/generation/progress")
     if p.get("status") == "complete" and p.get("result"):
-        return _done(p["result"])
+        return _done(p["result"], _outdir(args) or _pending())
     return _out(**{k: p.get(k) for k in ("status", "phase", "progress", "currentStep", "totalSteps", "error")})
 
 
@@ -194,7 +242,7 @@ def _handler(args, **_):
         if action == "form":
             return _form(args)
         if action == "status":
-            return _status()
+            return _status(args)
         if action == "stop":
             return _stop()
         return _out(error=f"unknown action {action!r}")

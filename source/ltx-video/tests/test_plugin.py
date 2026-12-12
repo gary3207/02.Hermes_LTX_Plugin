@@ -14,7 +14,7 @@ spec = importlib.util.spec_from_file_location("ltx_video", Path(__file__).parent
 plugin = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plugin)
 
-STATE = {"delay": 0, "bodies": [], "auth": []}
+STATE = {"delay": 0, "bodies": [], "auth": [], "src": ""}  # src: folder the fake backend "writes" to
 # generate only runs when the user stated all five options (or useLast)
 ALL = dict(resolution="540p", duration=5, aspectRatio="16:9", fps=24, audio=True)
 
@@ -34,7 +34,7 @@ class Fake(BaseHTTPRequestHandler):
         STATE["auth"].append(self.headers.get("Authorization"))
         if self.path == "/health":
             return self._send(200, {"status": "ok"})
-        self._send(200, {"status": "complete", "phase": "done", "progress": 100, "result": "/tmp/b.mp4"})
+        self._send(200, {"status": "complete", "phase": "done", "progress": 100, "result": f"{STATE['src']}/b.mp4"})
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -42,7 +42,7 @@ class Fake(BaseHTTPRequestHandler):
         if body.get("resolution") == "bad":
             return self._send(422, {"detail": "resolution invalid"})
         time.sleep(STATE["delay"])
-        self._send(200, {"status": "complete", "video_path": "/tmp/a.mp4"})
+        self._send(200, {"status": "complete", "video_path": f"{STATE['src']}/a.mp4"})
 
 
 class Ctx:
@@ -75,20 +75,43 @@ class PluginTest(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         plugin._ctx = Ctx(url=f"http://127.0.0.1:{self.server.server_port}", token_file=str(self.token), wait_s=2)
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.src, self.out = Path(work.name, "backend"), Path(work.name, "project")
+        self.src.mkdir(); self.out.mkdir()
+        for name in ("a.mp4", "b.mp4"):
+            (self.src / name).write_bytes(b"mp4")
+        STATE["src"] = str(self.src)
 
     def run_tool(self, **args):
+        if args.get("action") == "generate":
+            args.setdefault("outputDir", str(self.out))
         return json.loads(plugin._handler(args))
 
     def test_generate_complete_sends_stated_options_and_token(self):
         r = self.run_tool(action="generate", prompt="a cat", **{**ALL, "duration": 3})
-        self.assertEqual(r, {"status": "complete", "video_path": "/tmp/a.mp4", "media": "MEDIA:/tmp/a.mp4"})
+        moved = str(self.out / "a.mp4")
+        self.assertEqual(r, {"status": "complete", "video_path": moved, "media": f"MEDIA:{moved}"})
+        self.assertEqual((Path(moved).read_bytes(), (self.src / "a.mp4").exists()), (b"mp4", False))
         self.assertEqual(STATE["bodies"], [{**ALL, "prompt": "a cat", "duration": 3}])
         self.assertTrue(all(a == "Bearer secret" for a in STATE["auth"]))
 
     def test_generate_timeout_returns_running_then_status_completes(self):
         STATE["delay"] = 3
         self.assertEqual(self.run_tool(action="generate", prompt="x", **ALL)["status"], "running")
-        self.assertEqual(self.run_tool(action="status")["video_path"], "/tmp/b.mp4")
+        self.assertEqual(self.run_tool(action="status")["video_path"], str(self.out / "b.mp4"))  # target kept in pending.json
+        self.assertEqual(self.run_tool(action="status")["video_path"], str(self.out / "b.mp4"))  # repeat: already moved
+
+    def test_name_clash_keeps_both_files(self):
+        (self.out / "a.mp4").write_bytes(b"old")
+        r = self.run_tool(action="generate", prompt="x", **ALL)
+        self.assertEqual(r["video_path"], str(self.out / "a-1.mp4"))
+        self.assertEqual((self.out / "a.mp4").read_bytes(), b"old")
+
+    def test_output_dir_required_before_the_backend_starts(self):
+        for bad in ("", "relative/dir", str(self.out / "missing")):
+            self.assertIn("outputDir", self.run_tool(action="generate", prompt="x", outputDir=bad, **ALL)["error"])
+        self.assertEqual((STATE["bodies"], STATE["auth"]), ([], []))
 
     def test_backend_error_is_reported(self):
         r = self.run_tool(action="generate", prompt="x", **{**ALL, "resolution": "bad"})

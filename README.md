@@ -134,7 +134,11 @@ as a hidden message (`ltx-video generate {json}`), and the agent calls `generate
 `status: running`; the agent then polls `status` until the video is complete. When you are done, ask the agent to stop the
 backend (`stop`), because a running backend holds GPU memory.
 
-Videos are written by the backend, by default to `~/Library/Application Support/LTXDesktop/outputs/`.
+**Where the video goes.** Every `generate` passes `outputDir`, the absolute path of the project folder the session works in
+(the agent's current working directory). The backend writes the mp4 to its own folder
+(`~/Library/Application Support/LTXDesktop/outputs/` by default); the plugin then moves it into `outputDir` and returns the
+new path. A name clash keeps both files (`name-1.mp4`). If the move fails, the result carries `move_error` and the video
+stays in the backend folder. `generate` without a valid `outputDir` (absolute, existing folder) is refused before the backend starts.
 
 ## Tool reference
 
@@ -149,7 +153,7 @@ One tool, `ltx_video` (toolset `ltx_video`).
 
 Request fields: `prompt` (English: scene, subject, motion, camera), `duration` (2–20 s), `resolution`
 (`540p` … `2160p`), `aspectRatio` (`21:9`, `16:9`, `3:2`, `4:3`, `1:1`, `4:5`, `9:16`), `fps` (24, 25, 48, 50), `audio`,
-`cameraMotion`, `imagePath` / `lastImagePath` (image-to-video), `seed`, `model`. They are passed to the backend unchanged;
+`cameraMotion`, `imagePath` / `lastImagePath` (image-to-video), `seed`, `model`, and `outputDir` (required, see above; not sent to the backend). They are passed to the backend unchanged;
 the backend validates them. A rejected request returns `error: "HTTP 422"` with the backend's detail.
 
 The form offers resolution 540p/720p/1080p, length 2–10 s, and the aspect ratios and fps above. Larger values can still be

@@ -134,7 +134,10 @@ hermes config set plugins.entries.ltx-video.settings.backend_script /absolute/pa
 `status: running`을 반환하고, 이후 에이전트가 `status`를 반복 조회해 완료를 확인합니다. 작업이 끝나면 에이전트에게 백엔드를
 종료(`stop`)하라고 하세요. 실행 중인 백엔드는 GPU 메모리를 계속 차지합니다.
 
-영상은 백엔드가 저장하며, 기본 위치는 `~/Library/Application Support/LTXDesktop/outputs/`입니다.
+**영상 저장 위치.** `generate`를 호출할 때마다 `outputDir`에 세션의 프로젝트 폴더(에이전트의 현재 작업 디렉터리) 절대 경로를 넘깁니다.
+백엔드는 mp4를 자기 폴더(기본 `~/Library/Application Support/LTXDesktop/outputs/`)에 쓰고, 플러그인이 이를 `outputDir`로 옮긴 뒤
+새 경로를 반환합니다. 같은 이름이 있으면 두 파일을 모두 남깁니다(`이름-1.mp4`). 옮기기에 실패하면 결과에 `move_error`가 붙고
+영상은 백엔드 폴더에 그대로 남습니다. 올바른 `outputDir`(존재하는 폴더의 절대 경로)가 없으면 백엔드를 시작하기 전에 거부합니다.
 
 ## 도구 레퍼런스
 
@@ -149,7 +152,7 @@ hermes config set plugins.entries.ltx-video.settings.backend_script /absolute/pa
 
 요청 필드: `prompt`(영어로, 장면·피사체·움직임·카메라), `duration`(2~20초), `resolution`(`540p` … `2160p`),
 `aspectRatio`(`21:9`, `16:9`, `3:2`, `4:3`, `1:1`, `4:5`, `9:16`), `fps`(24, 25, 48, 50), `audio`, `cameraMotion`,
-`imagePath` / `lastImagePath`(이미지→영상), `seed`, `model`. 값은 백엔드에 그대로 전달되고 검증도 백엔드가 합니다.
+`imagePath` / `lastImagePath`(이미지→영상), `seed`, `model`, `outputDir`(필수, 위 참조, 백엔드로는 보내지 않음). 값은 백엔드에 그대로 전달되고 검증도 백엔드가 합니다.
 백엔드가 거부하면 `error: "HTTP 422"`와 백엔드의 상세 메시지가 반환됩니다.
 
 폼에서는 해상도 540p/720p/1080p, 길이 2~10초와 위의 화면 비율·fps를 고를 수 있습니다. 더 큰 값은 채팅에서 직접 요청할 수 있습니다.
