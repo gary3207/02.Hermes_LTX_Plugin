@@ -124,7 +124,9 @@ The bundled skill `ltx-video:ltx-video` decides what happens:
 | Anything else: no option, or only some of the five (desktop app) | Calls `form`, shows the options form, and waits. |
 | Anything else (messaging apps / CLI, no widgets) | Asks in text for the missing options, quoting the suggested values, and waits. |
 
-Options the agent derives itself (for example "4:5 because the photo is portrait") do not count as stated by you.
+Options the agent derives itself do not count as stated by you. One exception is made by the tool: with a start photo
+(`imagePath`) and no aspect ratio named, the tool picks the listed ratio closest to the photo (EXIF rotation applied, as
+the backend does), for both `form` and `generate`. A ratio you name always wins.
 
 **Enforced by the tool.** `generate` returns `status: needs_options` (with `missing` and `suggested`) and does not start
 the backend unless all five options are present or `useLast=true` is set and a previous run exists. The tool cannot tell

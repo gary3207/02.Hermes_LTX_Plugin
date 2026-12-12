@@ -184,6 +184,29 @@ class PluginTest(unittest.TestCase):
         self.assertNotIn("__DATA__", html)
         self.assertNotIn("a </script> cat", html)  # would close the inline script
 
+    @unittest.skipUnless(importlib.util.find_spec("PIL"), "Pillow ships with Hermes' runtime, not with /usr/bin/python3")
+    def test_photo_picks_the_closest_ratio_after_exif_rotation(self):
+        from PIL import Image
+        def photo(name, size, orientation=None):
+            exif = Image.Exif()
+            if orientation:
+                exif[0x0112] = orientation
+            path = Path(self.out, name)
+            Image.new("RGB", size).save(path, exif=exif)
+            return str(path)
+        cases = {photo("a.jpg", (4000, 3000), 6): "4:5",  # landscape pixels, phone held upright
+                 photo("b.jpg", (4000, 3000)): "4:3", photo("c.png", (1920, 1080)): "16:9",
+                 photo("d.jpg", (1080, 1920)): "9:16", photo("e.jpg", (500, 520)): "1:1"}
+        for path, ratio in cases.items():
+            self.assertEqual(self.run_tool(action="form", prompt="x", imagePath=path)["values"]["aspectRatio"], ratio)
+        named = self.run_tool(action="form", prompt="x", imagePath=photo("f.jpg", (100, 200)), aspectRatio="21:9")
+        self.assertEqual(named["values"]["aspectRatio"], "21:9")  # the user's choice wins
+        r = self.run_tool(action="generate", prompt="x", imagePath=photo("g.jpg", (300, 400)),
+                          **{k: v for k, v in ALL.items() if k != "aspectRatio"})
+        self.assertEqual((r["status"], STATE["bodies"][-1]["aspectRatio"]), ("complete", "4:5"))
+        unreadable = self.run_tool(action="form", prompt="x", imagePath="/no/such.jpg")
+        self.assertEqual(unreadable["values"]["aspectRatio"], "4:5")  # falls back to the last used ratio
+
     def test_form_keeps_old_forms_up_to_20(self):
         with tempfile.TemporaryDirectory() as home, unittest.mock.patch.dict("os.environ", {"HERMES_HOME": home}):
             for _ in range(22):

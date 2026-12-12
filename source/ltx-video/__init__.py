@@ -1,5 +1,6 @@
 """ltx-video: local LTX 2.5 video generation via the LTX Desktop backend (ltx2_server.py)."""
 import json
+import math
 import os
 import shutil
 import socket
@@ -24,6 +25,7 @@ FORM_OPTIONS = {"resolution": ["540p", "720p", "1080p"], "duration": [2, 3, 4, 5
 # Request fields passed to POST /api/generate as-is; the backend (pydantic, strict) validates them.
 GEN_FIELDS = ("prompt", "duration", "resolution", "aspectRatio", "fps", "audio", "model",
               "cameraMotion", "imagePath", "lastImagePath", "seed")
+RATIOS = ("21:9", "16:9", "3:2", "4:3", "1:1", "4:5", "9:16")
 _ctx = None
 _downloads = {}  # loraId -> running direct HF download of a gated IC-LoRA
 
@@ -35,11 +37,13 @@ SCHEMA = {
         "until complete. On complete, put the returned `media` line alone on its own line so the video shows. "
         "action=stop shuts the backend down (frees GPU memory and the media lock) when the user is done. "
         "generate needs ALL of duration/resolution/aspectRatio/fps/audio, each stated by the USER (never your own "
-        "guess, never inferred from a photo), or useLast=true when the user explicitly said to reuse the previous "
+        "guess), or useLast=true when the user explicitly said to reuse the previous "
         "settings; otherwise it returns status=needs_options and does not start the backend. In that case call "
         "action=form (desktop; it writes an options form and returns a `show` ::preview line to put alone on its own "
         "line; the user's Proceed click arrives as a hidden turn 'ltx-video generate {json}') or, without widgets, "
-        "ask the user in text. generate also needs outputDir = the absolute path of the project folder this "
+        "ask the user in text. With imagePath and no aspectRatio, the tool itself picks the ratio closest to the photo "
+        "(EXIF rotation applied) for generate and form; leave aspectRatio out unless the user named one. "
+        "generate also needs outputDir = the absolute path of the project folder this "
         "session works in (your current working directory); the finished mp4 is moved there. "
         "Write the prompt in English, describing scene, subject, motion and camera. "
         "Video-to-video (input clip = videoPath, also needs outputDir; size/fps follow the clip): "
@@ -55,7 +59,8 @@ SCHEMA = {
                      "description": "seconds, default 5; retake/extend: length of the new part (user-stated)"},
         "resolution": {"type": "string", "enum": ["540p", "720p", "1080p", "1440p", "2160p"],
                        "description": "default 540p (fastest)"},
-        "aspectRatio": {"type": "string", "enum": ["21:9", "16:9", "3:2", "4:3", "1:1", "4:5", "9:16"]},
+        "aspectRatio": {"type": "string", "enum": list(RATIOS),
+                        "description": "omit with imagePath unless the user named one: the closest ratio to the photo is used"},
         "fps": {"type": "integer", "enum": [24, 25, 48, 50]},
         "audio": {"type": "boolean", "description": "generate an audio track, default true"},
         "cameraMotion": {"type": "string", "description": "e.g. none, dolly_in, dolly_out"},
@@ -366,6 +371,19 @@ def _download(args):
     return _out(loraId=lid, **_wait(check))
 
 
+def _photo_ratio(path):
+    """Ratio in RATIOS closest to the image as the backend sees it (it applies EXIF rotation); None if unreadable."""
+    try:
+        from PIL import Image  # shipped with Hermes' runtime; without it the photo ratio is simply not used
+        with Image.open(path) as im:
+            w, h = im.size
+            if im.getexif().get(0x0112) in (5, 6, 7, 8):  # EXIF orientation with a 90° turn swaps the sides
+                w, h = h, w
+    except Exception:
+        return None
+    return min(RATIOS, key=lambda r: abs(math.log(w / h) - math.log(int(r.split(":")[0]) / int(r.split(":")[1]))))
+
+
 def _values(args):
     """Option values for generate/form: what the user named, else the last used, else the plugin defaults."""
     vals = {k: _cfg(s) for k, s in GEN_DEFAULTS.items()}
@@ -408,6 +426,8 @@ def _stop():
 
 def _handler(args, **_):
     action = args.get("action")
+    if action in ("generate", "form") and args.get("imagePath") and not args.get("aspectRatio"):
+        args = {**args, "aspectRatio": _photo_ratio(args["imagePath"])}  # stays missing (None) if unreadable
     try:
         if action == "generate":
             return _generate(args)

@@ -1,7 +1,7 @@
 ---
 name: ltx-video
 description: "Use when the user asks for a local video from a prompt, photo or video (LTX)."
-version: 0.5.0
+version: 0.6.0
 author: gary3207
 license: MIT
 ---
@@ -10,7 +10,8 @@ license: MIT
 
 The five options are resolution, length, aspect ratio, fps and audio. `generate` refuses to run (returns
 `status: needs_options`) unless the **user** stated all five, or asked to reuse the previous settings. Never fill an
-option yourself: not a default, not a guess, not a value derived from the photo (portrait photo ≠ "4:5 named").
+option yourself: not a default, not a guess. Exception: with `imagePath`, leave `aspectRatio` out unless the user named
+one; the tool picks the ratio closest to the photo (EXIF rotation applied) and counts it as given.
 
 Every `generate` call also passes `outputDir` = the absolute path of the project folder this session works in
 (your current working directory, shown in the system prompt). The finished mp4 is moved there; report that path.
