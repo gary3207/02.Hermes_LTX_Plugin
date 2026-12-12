@@ -109,8 +109,7 @@ hermes plugins enable ltx-video
 hermes config set plugins.entries.ltx-video.settings.backend_script /absolute/path/to/ltx-backend.sh
 ```
 
-도구와 스킬이 로드되도록 **Hermes(게이트웨이와 데스크톱 앱)를 재시작**하세요. Hermes는 시작할 때 읽은 플러그인 코드를 계속 쓰므로,
-플러그인 파일을 갱신한 뒤에도 다시 재시작해야 합니다.
+백엔드에서 도구와 플러그인 API를 로드하도록 **게이트웨이를 재시작**하세요. Hermes Desktop에서 **Capabilities → Plugins → LTX Video → Desktop**을 켜세요. 다른 컴퓨터의 게이트웨이에 연결하는 경우 `source/ltx-video/desktop/plugin.js`를 클라이언트 Hermes 홈의 `desktop-plugins/ltx-video/plugin.js`로 설치하세요(Windows: `%LOCALAPPDATA%\hermes`). 설치 후 Desktop 플러그인을 다시 불러오거나 앱을 재시작하세요.
 
 ## 사용법
 
@@ -134,8 +133,8 @@ hermes config set plugins.entries.ltx-video.settings.backend_script /absolute/pa
 모델이 채운 값을 구분하지 못하므로, 후자는 스킬이 금지합니다.
 
 **폼(데스크톱 앱).** 프롬프트, 해상도, 길이, 화면 비율, fps, 오디오가 [기억된 값 또는 기본값](#옵션-기억)으로 채워져 있습니다.
-필요한 것만 바꾸고 **Proceed**를 누르세요. 폼이 선택값을 숨은 메시지(`ltx-video generate {json}`)로 돌려보내고,
-에이전트는 그 값 그대로 `generate`를 호출합니다.
+필요한 것만 바꾸고 **Proceed**를 누르세요. Desktop SDK 카드가 해당 채팅에 `ltx-video generate {json}`을 일반 메시지로 보냅니다.
+기존 HTML 위젯의 500자 전송 제한을 사용하지 않아 프롬프트를 자르지 않습니다. 에이전트는 제출한 값으로 `generate`를 호출합니다.
 
 **긴 영상.** Hermes는 도구 호출 하나를 약 420초에서 끊습니다. `generate`는 `wait_s`초(기본 360)까지 기다린 뒤
 `status: running`을 반환하고, 이후 에이전트가 `status`를 반복 조회해 완료를 확인합니다. 작업이 끝나면 에이전트에게 백엔드를
@@ -179,7 +178,7 @@ pose/depth/canny를 쓰는 video-guide 등). `loras`는 목록을, `loras`에 `l
 
 | action | 동작 |
 |---|---|
-| `form` | 데스크톱 전용. 옵션 폼을 만들고 `::preview` 줄을 반환합니다. **Proceed**를 누르면 선택값이 숨은 메시지로 돌아옵니다. |
+| `form` | 데스크톱 전용. SDK 카드 지시문 `::ltx-video-form{id="…"}`을 반환합니다. **Proceed**를 누르면 선택값을 일반 메시지로 보냅니다. |
 | `generate` | 5가지 옵션이 모두 있어야 하며(또는 `useLast=true`) 아니면 `needs_options`를 반환합니다. 백엔드가 꺼져 있으면 시작하고 `POST /api/generate`를 보냅니다. `video_path`와 `MEDIA:` 줄을 반환합니다. |
 | `status` | `/api/generation/progress`를 읽습니다. `generate`, `retake`, `extend`, `ic_lora`가 `status: running`을 반환한 뒤에 씁니다. |
 | `stop` | `backend_script stop`을 실행해 GPU 메모리와 잠금을 풉니다. |
@@ -216,7 +215,8 @@ pose/depth/canny를 쓰는 video-guide 등). `loras`는 목록을, `loras`에 `l
 ## 옵션 기억
 
 가장 최근 `generate`의 옵션(해상도, 길이, 화면 비율, fps, 오디오)이 `$HERMES_HOME/ltx-video/last.json`
-(보통 `~/.hermes/ltx-video/last.json`)에 저장됩니다. 프롬프트는 저장하지 않습니다.
+(보통 `~/.hermes/ltx-video/last.json`)에 저장됩니다. 이 옵션 파일에는 프롬프트가 저장되지 않습니다.
+같은 폴더의 최근 폼 스냅샷(최대 20개)에는 Desktop 카드가 다시 읽을 수 있도록 프롬프트가 남습니다.
 
 옵션별 우선순위: **요청에 명시한 값** → **마지막 사용값** → **`default_*` 설정**.
 
@@ -268,7 +268,7 @@ LaunchAgent(`~/Library/LaunchAgents/com.example.ltx-idle-stop.plist`)는 Hermes 
 | `missing file: ...ltx-token` | 토큰 파일이 아직 없습니다. 시작 스크립트가 만들어야 합니다. |
 | `HTTP 401` | `token_file`의 토큰이 실행 중인 백엔드를 시작할 때 쓴 토큰과 다릅니다. `stop` 후 토큰 파일을 지우고 다시 `start`하세요. |
 | `HTTP 422` | 백엔드가 필드 값을 거부했습니다. 결과의 `detail`을 확인하세요. |
-| 폼이 안 보임 / `form`이 알 수 없는 action | Hermes가 예전 플러그인 사본을 쓰고 있습니다. Hermes를 재시작하세요. 폼은 데스크톱 앱에서만 동작합니다. |
+| 폼이 안 보임 / `form`이 알 수 없는 action | 게이트웨이를 재시작하고 클라이언트에서 LTX Video Desktop 플러그인을 켠 다음 새 폼을 요청하세요. 기존 HTML 폼은 SDK 카드로 바뀌지 않습니다. |
 | 폼 드롭다운 글자가 안 보임 | 최신 버전으로 업데이트하세요(드롭다운 항목이 테마 색을 쓰도록 수정됨). |
 | `status: running`이 오래 감 | 긴 영상이나 고해상도에서는 정상입니다. `status`를 계속 조회하세요. |
 | 백엔드가 계속 실행 중이고 `media-busy` 잠금이 있음 | `ltx_video stop`을 실행하거나 위의 유휴 자동 종료를 설정하세요. |

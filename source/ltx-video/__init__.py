@@ -9,6 +9,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 from pathlib import Path
 
 DEFAULTS = {"url": "http://127.0.0.1:41954", "token_file": "~/.hermes/local-ai/ltx-token",
@@ -39,9 +40,9 @@ SCHEMA = {
         "generate needs ALL of duration/resolution/aspectRatio/fps/audio, each stated by the USER (never your own "
         "guess), or useLast=true when the user explicitly said to reuse the previous "
         "settings; otherwise it returns status=needs_options and does not start the backend. In that case call "
-        "action=form (desktop; it writes an options form and returns a `show` ::preview line to put alone on its own "
-        "line; the user's Proceed click arrives as a hidden turn 'ltx-video generate {json}') or, without widgets, "
-        "ask the user in text. With imagePath and no aspectRatio, the tool itself picks the ratio closest to the photo "
+        "action=form (desktop with the LTX Video Desktop plugin; put its `show` line alone on its own line; "
+        "the user's Proceed click submits 'ltx-video generate {json}' as a normal chat turn) or, if the card "
+        "is unavailable, ask the user in text. With imagePath and no aspectRatio, the tool itself picks the ratio closest to the photo "
         "(EXIF rotation applied) for generate and form; leave aspectRatio out unless the user named one. "
         "generate also needs outputDir = the absolute path of the project folder this "
         "session works in (your current working directory); the finished mp4 is moved there. "
@@ -94,7 +95,11 @@ def _cfg(key):
 
 
 def _store():
-    return Path(os.environ.get("HERMES_HOME") or "~/.hermes").expanduser() / "ltx-video"
+    try:
+        from hermes_constants import get_hermes_home
+    except ImportError:  # standalone tests outside Hermes
+        return Path(os.environ.get("HERMES_HOME") or "~/.hermes").expanduser() / "ltx-video"
+    return get_hermes_home() / "ltx-video"
 
 
 def _last():
@@ -396,16 +401,23 @@ def _values(args):
 def _form(args):
     values = _values(args)
     options = {k: o if values[k] in o else o + [values[k]] for k, o in FORM_OPTIONS.items()}
-    # "</" would end the inline <script>; \/ is the same character in JSON.
-    data = json.dumps({"values": values, "options": options}, ensure_ascii=False).replace("</", "<\\/")
-    html = (Path(__file__).parent / "form.html").read_text(encoding="utf-8").replace("__DATA__", data)
+    options["audio"] = [True, False]
+    form_id = uuid.uuid4().hex
     folder = _store()
-    folder.mkdir(parents=True, exist_ok=True)
-    out = folder / f"form-{time.time_ns()}.html"  # new name per call: an older widget keeps its own values
-    out.write_text(html, encoding="utf-8")
-    for old in sorted(folder.glob("form-*.html"))[:-20]:  # shortcut: keeps the newest 20, no per-session cleanup
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    out = folder / f"form-{form_id}.json"
+    with os.fdopen(os.open(out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as handle:
+        json.dump({"values": values, "options": options}, handle, ensure_ascii=False)
+    # shortcut: keep the newest 20 per profile; add per-session retention if people need older cards.
+    existing = []
+    for saved in folder.glob("form-*.json"):
+        try:
+            existing.append((saved.stat().st_mtime_ns, saved))
+        except FileNotFoundError:  # another form creation pruned it
+            continue
+    for _, old in sorted(existing)[:-20]:
         old.unlink(missing_ok=True)
-    return _out(path=str(out), show=f'::preview{{file="{out.as_posix()}"}}', values=values)
+    return _out(show=f'::ltx-video-form{{id="{form_id}"}}', values=values)
 
 
 def _status(args):

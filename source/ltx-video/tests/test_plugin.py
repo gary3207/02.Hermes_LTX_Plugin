@@ -174,15 +174,36 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(self.run_tool(action="generate", prompt="x")["missing"][0], "resolution")
         self.assertEqual((STATE["bodies"], STATE["auth"]), ([], []))  # backend never contacted
 
-    def test_form_prefills_defaults_and_named_options(self):
-        with tempfile.TemporaryDirectory() as home, unittest.mock.patch.dict("os.environ", {"HERMES_HOME": home}):
-            r = self.run_tool(action="form", prompt="a </script> cat", duration=8)
-            html = Path(r["path"]).read_text(encoding="utf-8")
-        self.assertEqual(r["show"], f'::preview{{file="{r["path"]}"}}')
-        self.assertEqual((r["values"]["duration"], r["values"]["resolution"]), (8, "540p"))
-        self.assertIn("window.hermes.send(\"ltx-video generate \"", html)
-        self.assertNotIn("__DATA__", html)
-        self.assertNotIn("a </script> cat", html)  # would close the inline script
+    def test_form_keeps_long_prompt_in_data_not_directive(self):
+        prompt = 'The puppy smiles. ' + '장면 🎬 </script> ' * 200
+        r = self.run_tool(action="form", prompt=prompt, duration=8)
+        self.assertRegex(r["show"], '^::ltx-video-form\\{id="[a-f0-9]{32}"\\}$')
+        form_id = r["show"].split('"')[1]
+        data = json.loads((plugin._store() / f"form-{form_id}.json").read_text(encoding="utf-8"))
+        self.assertEqual(data["values"], r["values"])
+        self.assertEqual((data["values"]["prompt"], data["values"]["duration"], data["values"]["resolution"]),
+                         (prompt, 8, "540p"))
+        self.assertEqual(STATE["paths"], [])
+
+    @unittest.skipUnless(importlib.util.find_spec("fastapi") and importlib.util.find_spec("httpx"),
+                         "Dashboard SDK dependencies are provided by Hermes")
+    def test_desktop_form_api_reads_only_existing_form_ids(self):
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        spec = importlib.util.spec_from_file_location("ltx_form_api", Path(__file__).parents[1] / "dashboard/plugin_api.py")
+        assert spec and spec.loader
+        api = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(api)
+        app = FastAPI()
+        app.include_router(api.router)
+        r = self.run_tool(action="form", prompt="🐶" * 2500)
+        form_id = r["show"].split('"')[1]
+        with TestClient(app) as client:
+            response = client.get(f"/forms/{form_id}")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["values"], r["values"])
+            self.assertEqual(client.get("/forms/last.json").status_code, 404)
+            self.assertEqual(client.get(f"/forms/{'0' * 32}").status_code, 404)
 
     @unittest.skipUnless(importlib.util.find_spec("PIL"), "Pillow ships with Hermes' runtime, not with /usr/bin/python3")
     def test_photo_picks_the_closest_ratio_after_exif_rotation(self):
@@ -211,13 +232,14 @@ class PluginTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as home, unittest.mock.patch.dict("os.environ", {"HERMES_HOME": home}):
             for _ in range(22):
                 self.run_tool(action="form", prompt="x")
-            self.assertEqual(len(list(Path(home, "ltx-video").glob("form-*.html"))), 20)
+            self.assertEqual(len(list(Path(home, "ltx-video").glob("form-*.json"))), 20)
 
     def test_form_offers_a_configured_default_outside_the_list(self):
         plugin._ctx.settings["default_resolution"] = "2160p"
-        with tempfile.TemporaryDirectory() as home, unittest.mock.patch.dict("os.environ", {"HERMES_HOME": home}):
-            html = Path(self.run_tool(action="form", prompt="x")["path"]).read_text(encoding="utf-8")
-        self.assertIn('"540p", "720p", "1080p", "2160p"', html)
+        r = self.run_tool(action="form", prompt="x")
+        form_id = r["show"].split('"')[1]
+        data = json.loads((plugin._store() / f"form-{form_id}.json").read_text(encoding="utf-8"))
+        self.assertEqual(data["options"]["resolution"], ["540p", "720p", "1080p", "2160p"])
 
     def test_last_used_options_prefill_form_and_useLast_generate(self):
         self.run_tool(action="generate", prompt="x", **{**ALL, "resolution": "720p", "duration": 8, "audio": False})

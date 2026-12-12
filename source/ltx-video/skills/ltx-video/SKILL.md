@@ -1,7 +1,7 @@
 ---
 name: ltx-video
 description: "Use when the user asks for a local video from a prompt, photo or video (LTX)."
-version: 0.6.0
+version: 0.7.0
 author: gary3207
 license: MIT
 ---
@@ -20,13 +20,13 @@ Every `generate` call also passes `outputDir` = the absolute path of the project
 2. **User said to reuse the previous settings** ("이전 설정 그대로", "same as last time"): call `generate` with
    `useLast=true`; named options still win over the remembered ones.
 3. **Anything else** (nothing named, or only some of the five): do not generate.
-   - Desktop app: call `ltx_video action=form` with the prompt (English, scene + subject + motion + camera), the
-     options the user did name, and `imagePath`/`lastImagePath` if a photo was attached. Put the returned `show`
-     line (`::preview{file="..."}`) alone on its own line, add one sentence asking the user to adjust the options
-     and press Proceed, then end the turn.
-   - No widget surface (messaging, CLI): ask in text for the missing options, quoting the `suggested` values from
-     `needs_options`, and wait for the answer.
-4. A hidden user turn that starts with `ltx-video generate ` carries the chosen options as JSON. Call `generate`
+   - Desktop app with the LTX Video Desktop plugin enabled: call `ltx_video action=form` with the prompt
+     (English, scene + subject + motion + camera), the options the user did name, and `imagePath`/`lastImagePath`
+     if a photo was attached. Put the returned `show` line (`::ltx-video-form{id="..."}`) alone on its own line,
+     say to adjust the options and press Proceed, and end the turn.
+   - If the card does not appear or cannot load, or on messaging/CLI: ask in text for the missing options,
+     quoting the `suggested` values from `needs_options`, and wait for the answer. Do not show a failed card again.
+4. A user turn starting with `ltx-video generate ` carries the selected options as JSON. Preserve the entire prompt. Call `generate`
    with exactly those fields, plus `outputDir`, `imagePath`/`lastImagePath`/`cameraMotion`/`seed` from the original request (the
    form does not carry them). Do not show the form again.
 5. `generate` may return `status: running` (Hermes cuts a call at about 420 s): call `action=status` until it

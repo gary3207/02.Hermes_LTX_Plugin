@@ -108,8 +108,7 @@ hermes plugins enable ltx-video
 hermes config set plugins.entries.ltx-video.settings.backend_script /absolute/path/to/ltx-backend.sh
 ```
 
-**Restart Hermes** (gateway and desktop app) so the tool and its skill load. Hermes keeps the plugin code it loaded at start;
-after you update the plugin files, restart again.
+**Restart the gateway** so it loads the tool and the plugin API. On the computer running Hermes Desktop, enable the **Desktop** half of **LTX Video** under **Capabilities → Plugins**. If Desktop connects to a different computer, install `source/ltx-video/desktop/plugin.js` as `desktop-plugins/ltx-video/plugin.js` in the client’s local Hermes home (Windows: `%LOCALAPPDATA%\hermes`). Reload Desktop plugins or restart the app.
 
 ## Using it
 
@@ -133,8 +132,9 @@ the backend unless all five options are present or `useLast=true` is set and a p
 a value you stated from one the model filled in; the skill forbids the latter.
 
 **The form (desktop app).** It shows the prompt, resolution, length, aspect ratio, fps and audio, pre-filled with
-[remembered or default values](#option-memory). Change what you need and press **Proceed**. The form sends your choice back
-as a hidden message (`ltx-video generate {json}`), and the agent calls `generate` with exactly those values.
+[remembered or default values](#option-memory). Change what you need and press **Proceed**. The native SDK card sends
+`ltx-video generate {json}` as a normal turn in its own conversation. It preserves the full prompt rather than using the
+old HTML widget’s 500-character bridge; the agent calls `generate` with the submitted values.
 
 **Long clips.** Hermes cuts one tool call at about 420 s. `generate` waits `wait_s` seconds (default 360), then returns
 `status: running`; the agent then polls `status` until the video is complete. When you are done, ask the agent to stop the
@@ -182,7 +182,7 @@ One tool, `ltx_video` (toolset `ltx_video`).
 
 | action | does |
 |---|---|
-| `form` | Desktop only. Writes an options form and returns a `::preview` line. **Proceed** sends the chosen values back as a hidden turn. |
+| `form` | Desktop only. Returns the SDK card directive `::ltx-video-form{id="…"}`. **Proceed** sends the chosen values as a normal turn. |
 | `generate` | Needs all five options (or `useLast=true`), else returns `needs_options`. Starts the backend if it is down, then `POST /api/generate`. Returns `video_path` and a `MEDIA:` line. |
 | `status` | Reads `/api/generation/progress`. Use it after `generate`, `retake`, `extend` or `ic_lora` returned `status: running`. |
 | `stop` | Runs `backend_script stop` to free GPU memory and the lock. |
@@ -220,7 +220,8 @@ requested in chat.
 ## Option memory
 
 The options of the latest `generate` (resolution, length, aspect ratio, fps, audio) are saved in
-`$HERMES_HOME/ltx-video/last.json` (normally `~/.hermes/ltx-video/last.json`). The prompt is not saved.
+`$HERMES_HOME/ltx-video/last.json` (normally `~/.hermes/ltx-video/last.json`). This options file does not store prompts.
+Up to 20 recent form snapshots in the same folder retain their prompts so the Desktop cards can load them.
 
 Order of precedence for each option: **named in the request** → **last used** → **`default_*` setting**.
 
@@ -272,7 +273,7 @@ LaunchAgent (`~/Library/LaunchAgents/com.example.ltx-idle-stop.plist`), loaded f
 | `missing file: ...ltx-token` | The token file does not exist yet. Your start script should create it. |
 | `HTTP 401` | The token in `token_file` differs from the one the running backend was started with. `stop`, delete the token file, `start` again. |
 | `HTTP 422` | The backend rejected a field value. Read `detail` in the result. |
-| Form not shown / `form` unknown action | Hermes has an old plugin copy. Restart Hermes. The form only works in the desktop app. |
+| Form not shown / `form` unknown action | Restart the gateway, make sure the LTX Video Desktop half is enabled on the client, and ask for a new form. An old HTML form does not change into a new SDK card. |
 | Form dropdown text is unreadable | Update to the latest version (the dropdown options now use the theme colors). |
 | `status: running` for a long time | Normal for long or high-resolution clips. Keep calling `status`. |
 | Backend still running, `media-busy` lock present | Run `ltx_video stop`, or set up the idle stop above. |
