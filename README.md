@@ -176,6 +176,12 @@ controls and whether it needs a reference image. Weights are not bundled: `downl
   768 px wide snapped to a 128 grid (a 1920×1088 clip gives 576×256 or 768×384), so the frame can be cropped wider
   than the source.
 
+**Pose-based motion transfer.** Attach a motion clip and a target photo and ask: “Make the person in this photo follow
+the body motion in this clip.” `motion_transfer` requires `videoPath`, `referenceImagePath`, an English scene/motion
+`prompt`, and `outputDir`. It reuses Video Guide in Pose mode, not the standalone LTX Motion Transfer workflow. No
+generation form is needed. Use `download` with `loraId=video-guide` if the weights are missing. This guides body motion,
+not exact frames, camera motion, or subject identity.
+
 ## Tool reference
 
 One tool, `ltx_video` (toolset `ltx_video`).
@@ -184,11 +190,12 @@ One tool, `ltx_video` (toolset `ltx_video`).
 |---|---|
 | `form` | Desktop only. Returns the SDK card directive `::ltx-video-form{id="…"}`. **Proceed** sends the chosen values as a normal turn. |
 | `generate` | Needs all five options (or `useLast=true`), else returns `needs_options`. Starts the backend if it is down, then `POST /api/generate`. Returns `video_path` and a `MEDIA:` line. |
-| `status` | Reads `/api/generation/progress`. Use it after `generate`, `retake`, `extend` or `ic_lora` returned `status: running`. |
+| `status` | Reads `/api/generation/progress`. Use it after `generate`, `retake`, `extend`, `ic_lora` or `motion_transfer` returned `status: running`. |
 | `stop` | Runs `backend_script stop` to free GPU memory and the lock. |
 | `retake` | Regenerates `startTime` … `startTime + duration` of `videoPath`. |
 | `extend` | Adds `duration` seconds to `videoPath` at `mode` = `end` / `start`. |
 | `ic_lora` | Transforms `videoPath` with catalog IC-LoRA `loraId`. Optional `controlValues`, `referenceImagePath`. |
+| `motion_transfer` | Transfers detected body motion in `videoPath` to the subject in `referenceImagePath` using Video Guide Pose. |
 | `loras` | Lists the IC-LoRA catalog (`id`, `name`, `description`, `input`, `downloaded`); with `loraId`, one entry in full. |
 | `download` | Downloads IC-LoRA `loraId` (see [Video-to-video](#video-to-video)). |
 

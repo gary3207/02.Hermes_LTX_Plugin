@@ -50,11 +50,15 @@ SCHEMA = {
         "Video-to-video (input clip = videoPath, also needs outputDir; size/fps follow the clip): "
         "action=retake regenerates startTime..startTime+duration seconds of the clip; action=extend adds duration "
         "seconds at mode=end (default) or start; action=ic_lora transforms the whole clip with a catalog IC-LoRA "
-        "(loraId; e.g. day-to-night, colorization, clean-plate, video-guide). action=loras lists the IC-LoRAs (with "
+        "(loraId; e.g. day-to-night, colorization, clean-plate, video-guide). action=motion_transfer uses Video Guide "
+        "Pose (not the standalone LTX workflow) to transfer body motion from videoPath to the subject in "
+        "referenceImagePath. It requires both files, prompt and outputDir; no generate form. "
+        "action=loras lists the IC-LoRAs (with "
         "loraId: its prompt guide); action=download fetches one (call again while status=downloading)."),
     "parameters": {"type": "object", "properties": {
         "action": {"type": "string",
-                   "enum": ["generate", "form", "status", "stop", "retake", "extend", "ic_lora", "loras", "download"]},
+                   "enum": ["generate", "form", "status", "stop", "retake", "extend", "ic_lora",
+                            "motion_transfer", "loras", "download"]},
         "prompt": {"type": "string"},
         "duration": {"type": "integer", "enum": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20],
                      "description": "seconds, default 5; retake/extend: length of the new part (user-stated)"},
@@ -72,7 +76,7 @@ SCHEMA = {
         "outputDir": {"type": "string",
                       "description": "absolute path of the session's project folder (current working directory); "
                                      "required by generate, the finished video is moved there"},
-        "videoPath": {"type": "string", "description": "absolute path of the input clip (retake/extend/ic_lora; "
+        "videoPath": {"type": "string", "description": "absolute path of the input clip (retake/extend/ic_lora/motion_transfer; "
                                                        "an image for image-input IC-LoRAs)"},
         "startTime": {"type": "number", "description": "retake: start second of the part to regenerate"},
         "mode": {"type": "string",
@@ -84,7 +88,7 @@ SCHEMA = {
                           "properties": {"control_type": {"type": "string", "enum": ["pose", "depth", "canny"],
                                                           "description": "video-guide"},
                                          "duration": {"type": "integer", "description": "ingredients, seconds"}}},
-        "referenceImagePath": {"type": "string", "description": "ic_lora: reference image, for IC-LoRAs that take one"},
+        "referenceImagePath": {"type": "string", "description": "absolute path of the target image (required for motion_transfer; optional for supported IC-LoRAs)"},
     }, "required": ["action"]},
 }
 
@@ -451,6 +455,12 @@ def _handler(args, **_):
             return _stop()
         if action in ("retake", "extend"):
             return _edit(action, args)
+        if action == "motion_transfer":
+            if not _input(args, "referenceImagePath"):
+                return _out(error="referenceImagePath must be the absolute path of an existing target image")
+            if not str(args.get("prompt") or "").strip():
+                return _out(error="prompt must describe the target scene and body motion")
+            return _ic_lora({**args, "loraId": "video-guide", "controlValues": {"control_type": "pose"}})
         if action == "ic_lora":
             return _ic_lora(args)
         if action == "loras":

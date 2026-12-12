@@ -1,7 +1,7 @@
 {
   "name": "ltx-video",
   "label": "LTX Video",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "tab": { "hidden": true },
   "api": "plugin_api.py"
 }

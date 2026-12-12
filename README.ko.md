@@ -172,6 +172,11 @@ pose/depth/canny를 쓰는 video-guide 등). `loras`는 목록을, `loras`에 `l
 - 출력 크기는 카탈로그 기본값으로, 고급 설정을 켜지 않은 LTX Desktop과 같습니다. 가로 약 768px 기준을 128 단위로 맞추므로
   1920×1088 영상은 576×256이나 768×384로 나오며, 원본보다 좌우로 넓게 잘린 화면이 될 수 있습니다.
 
+**인물 동작 복사.** 레퍼런스 영상과 대상 사진을 첨부하고 “이 영상의 동작을 이 사진 인물에게 적용해줘”라고 요청하세요.
+`motion_transfer`에는 `videoPath`, `referenceImagePath`, 결과 장면과 동작을 설명하는 영어 `prompt`, `outputDir`가 필요합니다.
+별도 생성 옵션 폼은 열지 않습니다. 독립 LTX Motion Transfer 워크플로가 아니라 Video Guide의 Pose 모드를 재사용합니다.
+가중치가 없다면 `download loraId=video-guide`로 받습니다. 몸동작을 참고할 뿐, 프레임·카메라 이동·인물 외형이 정확히 복제되지는 않습니다.
+
 ## 도구 레퍼런스
 
 도구는 `ltx_video` 하나입니다(toolset `ltx_video`).
@@ -180,11 +185,12 @@ pose/depth/canny를 쓰는 video-guide 등). `loras`는 목록을, `loras`에 `l
 |---|---|
 | `form` | 데스크톱 전용. SDK 카드 지시문 `::ltx-video-form{id="…"}`을 반환합니다. **Proceed**를 누르면 선택값을 일반 메시지로 보냅니다. |
 | `generate` | 5가지 옵션이 모두 있어야 하며(또는 `useLast=true`) 아니면 `needs_options`를 반환합니다. 백엔드가 꺼져 있으면 시작하고 `POST /api/generate`를 보냅니다. `video_path`와 `MEDIA:` 줄을 반환합니다. |
-| `status` | `/api/generation/progress`를 읽습니다. `generate`, `retake`, `extend`, `ic_lora`가 `status: running`을 반환한 뒤에 씁니다. |
+| `status` | `/api/generation/progress`를 읽습니다. `generate`, `retake`, `extend`, `ic_lora`, `motion_transfer`가 `status: running`을 반환한 뒤에 씁니다. |
 | `stop` | `backend_script stop`을 실행해 GPU 메모리와 잠금을 풉니다. |
 | `retake` | `videoPath`의 `startTime` … `startTime + duration` 구간을 다시 만듭니다. |
 | `extend` | `videoPath`의 `mode` = `end` / `start` 쪽에 `duration`초를 덧붙입니다. |
 | `ic_lora` | 카탈로그 IC-LoRA `loraId`로 `videoPath`를 변환합니다. 선택: `controlValues`, `referenceImagePath`. |
+| `motion_transfer` | Video Guide Pose로 `videoPath`의 인물 동작을 `referenceImagePath`의 대상에 적용합니다. |
 | `loras` | IC-LoRA 카탈로그(`id`, `name`, `description`, `input`, `downloaded`)를 나열합니다. `loraId`를 주면 그 항목 전체를 반환합니다. |
 | `download` | IC-LoRA `loraId`를 받습니다([비디오 → 비디오](#비디오--비디오) 참조). |
 

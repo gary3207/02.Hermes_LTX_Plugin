@@ -111,7 +111,7 @@ class PluginTest(unittest.TestCase):
         STATE["models"] = plugin._ctx.settings["models_dir"] = str(Path(work.name, "models"))
 
     def run_tool(self, **args):
-        if args.get("action") in ("generate", "retake", "extend", "ic_lora"):
+        if args.get("action") in ("generate", "retake", "extend", "ic_lora", "motion_transfer"):
             args.setdefault("outputDir", str(self.out))
         return json.loads(plugin._handler(args))
 
@@ -273,6 +273,30 @@ class PluginTest(unittest.TestCase):
         self.assertEqual((r["status"], r["missing"]), ("needs_options", ["startTime"]))
         self.assertEqual(self.run_tool(action="extend", videoPath=str(self.clip))["missing"], ["duration"])
         self.assertEqual((STATE["bodies"], STATE["auth"]), ([], []))
+
+    def test_motion_transfer_forces_pose_and_moves_result(self):
+        ref = self.clip.with_suffix(".png")
+        ref.write_bytes(b"png")
+        self.assertIn("motion_transfer", plugin.SCHEMA["parameters"]["properties"]["action"]["enum"])
+        r = self.run_tool(action="motion_transfer", videoPath=str(self.clip), referenceImagePath=str(ref),
+                          prompt="a robot dancing", loraId="day-to-night", controlValues={"control_type": "depth"})
+        self.assertEqual(r["video_path"], str(self.out / "a.mp4"))
+        self.assertEqual(STATE["paths"], ["/api/ic-lora/generate"])
+        self.assertEqual(STATE["bodies"], [{
+            "ic_lora_id": "video-guide", "input_path": str(self.clip), "prompt": "a robot dancing",
+            "conditioning_type": "canny", "control_values": {"control_type": "pose"},
+            "images": [{"path": str(ref), "frame": 0, "strength": 1.0}]}])
+        self.assertTrue((self.out / "a.mp4").is_file())
+
+    def test_motion_transfer_requires_both_inputs_and_prompt_before_backend(self):
+        ref = self.clip.with_suffix(".png")
+        ref.write_bytes(b"png")
+        valid = dict(videoPath=str(self.clip), referenceImagePath=str(ref), prompt="a robot dancing")
+        for key, invalid in (("videoPath", "clip.mp4"), ("referenceImagePath", None), ("prompt", " ")):
+            with self.subTest(key=key):
+                r = self.run_tool(action="motion_transfer", **{**valid, key: invalid})
+                self.assertIn(key, r["error"])
+        self.assertEqual((STATE["paths"], STATE["auth"]), ([], []))
 
     def test_ic_lora_request(self):
         ref = Path(self.tmp.name, "ref.png")

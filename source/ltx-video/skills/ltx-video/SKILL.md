@@ -1,7 +1,7 @@
 ---
 name: ltx-video
 description: "Use when the user asks for a local video from a prompt, photo or video (LTX)."
-version: 0.7.0
+version: 0.8.0
 author: gary3207
 license: MIT
 ---
@@ -56,4 +56,9 @@ Every `generate` call also passes `outputDir` = the absolute path of the project
      An `HTTP 403` error carries a Hugging Face license link. Give that link to the user (one click on "Agree"
      for that repo) and download again after they confirm. Do not accept the license yourself.
   4. `action=ic_lora` with `videoPath`, `loraId` and `prompt`.
-- All three may return `status: running`: continue with `action=status` as in step 5.
+- **Apply body motion to a target photo** ("이 영상 동작을 이 사진 인물에게 적용해줘"): `action=motion_transfer` with
+  the motion clip as `videoPath`, the target photo as `referenceImagePath`, an English `prompt` describing the result,
+  and `outputDir`. Ask only for missing inputs, not the five generate options. This is Video Guide Pose, not LTX
+  standalone Motion Transfer; it does not copy exact frames or camera motion. If the backend reports the weights are
+  missing, first use `action=download loraId=video-guide`.
+- These actions may return `status: running`: continue with `action=status` as in step 5.
