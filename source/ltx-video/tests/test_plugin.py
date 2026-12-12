@@ -274,6 +274,49 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(self.run_tool(action="extend", videoPath=str(self.clip))["missing"], ["duration"])
         self.assertEqual((STATE["bodies"], STATE["auth"]), ([], []))
 
+    def test_cq_frame_length_rounds_down_to_valid_latent_length(self):
+        cq = importlib.util.spec_from_file_location('cq_runner', Path(__file__).parents[1] / 'cq_runner.py')
+        assert cq is not None and cq.loader is not None
+        runner = importlib.util.module_from_spec(cq)
+        cq.loader.exec_module(runner)
+        self.assertEqual([runner.frame_length(n) for n in (9, 57, 60, 300)], [9, 57, 57, 297])
+        for invalid in (8, 301):
+            with self.assertRaises(ValueError):
+                runner.frame_length(invalid)
+
+    def test_cq_motion_validates_inputs_without_starting_a_process(self):
+        ref = self.clip.with_suffix('.png')
+        ref.write_bytes(b'png')
+        args = dict(videoPath=str(self.clip), referenceImagePath=str(ref), prompt='dancer', outputDir=str(self.out))
+        self.assertIn('cq_motion', plugin.SCHEMA['parameters']['properties']['action']['enum'])
+        with unittest.mock.patch.object(plugin.subprocess, 'Popen') as launch:
+            for key in ('videoPath', 'referenceImagePath', 'prompt', 'outputDir'):
+                result = self.run_tool(action='cq_motion', **{**args, key: ''})
+                self.assertIn(key, result['error'])
+            launch.assert_not_called()
+
+    def test_cq_motion_starts_worker_and_cq_status_reads_its_result(self):
+        ref = self.clip.with_suffix('.png')
+        ref.write_bytes(b'png')
+        with unittest.mock.patch.object(plugin.subprocess, 'Popen') as launch:
+            launch.return_value.pid = 123456
+            r = self.run_tool(action='cq_motion', videoPath=str(self.clip), referenceImagePath=str(ref),
+                              prompt='dancer', outputDir=str(self.out))
+        self.assertEqual(r['status'], 'running')
+        self.assertRegex(r['jobId'], r'^[a-f0-9]{32}$')
+        self.assertEqual(launch.call_count, 1)
+        job = plugin._store() / ('cq-' + r['jobId'] + '.json')
+        self.assertTrue(job.is_file())
+        self.assertEqual(self.run_tool(action='cq_status', jobId=r['jobId'])['status'], 'running')
+        output = self.out / 'done.mp4'
+        output.write_bytes(b'video')
+        job.write_text(json.dumps({'status': 'complete', 'video_path': str(output)}))
+        status = self.run_tool(action='cq_status', jobId=r['jobId'])
+        self.assertEqual(status['media'], 'MEDIA:' + str(output))
+        output.unlink()
+        self.assertEqual(self.run_tool(action='cq_status', jobId=r['jobId'])['status'], 'error')
+        self.assertIn('error', self.run_tool(action='cq_status', jobId='../last'))
+
     def test_motion_transfer_forces_pose_and_moves_result(self):
         ref = self.clip.with_suffix(".png")
         ref.write_bytes(b"png")

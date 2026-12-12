@@ -177,6 +177,14 @@ pose/depth/canny를 쓰는 video-guide 등). `loras`는 목록을, `loras`에 `l
 별도 생성 옵션 폼은 열지 않습니다. 독립 LTX Motion Transfer 워크플로가 아니라 Video Guide의 Pose 모드를 재사용합니다.
 가중치가 없다면 `download loraId=video-guide`로 받습니다. 몸동작을 참고할 뿐, 프레임·카메라 이동·인물 외형이 정확히 복제되지는 않습니다.
 
+**CQdesign Freeform 동작 복사.** 짧은 레퍼런스 영상과 대상 사진을 첨부하고 “CQdesign Freeform으로 적용해줘”라고 요청하세요.
+`cq_motion`은 Pose와 같은 네 입력을 받습니다. 반환된 `jobId`를 `cq_status`로 조회합니다. 이 기능은 `cq_root` 아래에 미리
+설치한 별도 ComfyUI 환경(`ComfyUI/`, `.venv/`)과 CQdesign LoRA, LTX 2.5 dev 모델, Video Depth Anything,
+VideoHelperSuite, KJNodes, ComfyUI-LTXVideo를 사용합니다. Mac MPS, FFmpeg/FFprobe, 로컬 미디어 잠금 및 `lmc`
+메모리 가드가 필요합니다. 실행 중 모델을 내려받지 않습니다. 영상은 0.3~10초로 준비하세요. 결과는 무음 30fps이고 긴 변은
+최대 576px이며, 모델 제약에 맞춰 마지막 최대 7프레임을 줄일 수 있습니다. CQ 서버는 자동으로 종료되며 `stop`은 기존
+LTX Desktop 전용입니다.
+
 ## 도구 레퍼런스
 
 도구는 `ltx_video` 하나입니다(toolset `ltx_video`).
@@ -191,6 +199,8 @@ pose/depth/canny를 쓰는 video-guide 등). `loras`는 목록을, `loras`에 `l
 | `extend` | `videoPath`의 `mode` = `end` / `start` 쪽에 `duration`초를 덧붙입니다. |
 | `ic_lora` | 카탈로그 IC-LoRA `loraId`로 `videoPath`를 변환합니다. 선택: `controlValues`, `referenceImagePath`. |
 | `motion_transfer` | Video Guide Pose로 `videoPath`의 인물 동작을 `referenceImagePath`의 대상에 적용합니다. |
+| `cq_motion` | 로컬 CQdesign Freeform 작업을 시작하고 `jobId`를 반환합니다. |
+| `cq_status` | `jobId`로 CQ 상태를 조회하고, 완료되면 영상 경로를 반환합니다. |
 | `loras` | IC-LoRA 카탈로그(`id`, `name`, `description`, `input`, `downloaded`)를 나열합니다. `loraId`를 주면 그 항목 전체를 반환합니다. |
 | `download` | IC-LoRA `loraId`를 받습니다([비디오 → 비디오](#비디오--비디오) 참조). |
 

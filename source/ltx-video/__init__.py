@@ -14,6 +14,7 @@ from pathlib import Path
 
 DEFAULTS = {"url": "http://127.0.0.1:41954", "token_file": "~/.hermes/local-ai/ltx-token",
             "backend_script": "", "wait_s": 360,
+            "cq_root": "~/Hermes/Projects/02.Life/02.Hermes_LTX_Plugin/source/cq-motion-test",
             "models_dir": "~/Library/Application Support/LTXDesktop/models",
             "default_resolution": "540p", "default_duration": 5, "default_aspect_ratio": "16:9",
             "default_fps": 24, "default_audio": True}
@@ -53,12 +54,16 @@ SCHEMA = {
         "(loraId; e.g. day-to-night, colorization, clean-plate, video-guide). action=motion_transfer uses Video Guide "
         "Pose (not the standalone LTX workflow) to transfer body motion from videoPath to the subject in "
         "referenceImagePath. It requires both files, prompt and outputDir; no generate form. "
+        "For CQdesign Freeform use action=cq_motion with the same four inputs. It uses a separate local "
+        "ComfyUI runtime, emits silent 30 fps video, and accepts short references (0.3–10 seconds). "
+        "Call action=cq_status with its jobId until complete. The CQ server shuts down after the job. "
         "action=loras lists the IC-LoRAs (with "
         "loraId: its prompt guide); action=download fetches one (call again while status=downloading)."),
     "parameters": {"type": "object", "properties": {
         "action": {"type": "string",
                    "enum": ["generate", "form", "status", "stop", "retake", "extend", "ic_lora",
-                            "motion_transfer", "loras", "download"]},
+                            "motion_transfer", "cq_motion", "cq_status", "loras", "download"]},
+        "jobId": {"type": "string", "description": "jobId returned by cq_motion; required by cq_status"},
         "prompt": {"type": "string"},
         "duration": {"type": "integer", "enum": [2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20],
                      "description": "seconds, default 5; retake/extend: length of the new part (user-stated)"},
@@ -440,6 +445,51 @@ def _stop():
     return _out(status="backend_down" if not _up() else "still_running", log=log)
 
 
+def _cq_motion(args):
+    job_id = uuid.uuid4().hex
+    home = _store()
+    home.mkdir(parents=True, exist_ok=True)
+    state = home / f"cq-{job_id}.json"
+    fields = ("videoPath", "referenceImagePath", "prompt", "outputDir")
+    data = {"status": "running", "jobId": job_id, "args": {k: args[k] for k in fields}, "cq_root": _cfg("cq_root")}
+    fd = os.open(state, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f)
+    env = {k: os.environ[k] for k in ("HOME", "PATH", "LANG", "TMPDIR") if k in os.environ}
+    env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + env.get("PATH", "")
+    env["HF_HUB_OFFLINE"] = "1"
+    try:
+        fd = os.open(home / f"cq-{job_id}.log", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as log:
+            proc = subprocess.Popen(["/usr/bin/python3", "-I", str(Path(__file__).with_name("cq_runner.py")),
+                                     str(state)], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                    start_new_session=True, env=env)
+        threading.Thread(target=proc.wait, daemon=True).start()
+    except OSError as e:
+        state.unlink(missing_ok=True)
+        return _out(error=f"CQ worker failed to start: {e}")
+    return _out(status="running", jobId=job_id, hint="call cq_status with this jobId until complete")
+
+
+def _cq_status(args):
+    job = str(args.get("jobId") or "")
+    if len(job) != 32 or any(c not in "0123456789abcdef" for c in job):
+        return _out(error="jobId must be the ID returned by cq_motion")
+    state = _store() / f"cq-{job}.json"
+    try:
+        data = json.loads(state.read_text())
+        if data.get("status") == "running" and time.time() - state.stat().st_mtime > 25 * 60:
+            return _out(status="error", jobId=job, error="CQ worker did not report a result", log=str(state.with_suffix(".log")))
+    except (OSError, ValueError):
+        return _out(error="CQ job not found or unreadable", jobId=job)
+    result = {k: v for k, v in data.items() if k not in ("args", "cq_root")}
+    if result.get("status") == "complete":
+        if not Path(result["video_path"]).is_file():
+            return _out(status="error", jobId=job, error="CQ output file no longer exists")
+        result["media"] = f"MEDIA:{result['video_path']}"
+    return _out(**result)
+
+
 def _handler(args, **_):
     action = args.get("action")
     if action in ("generate", "form") and args.get("imagePath") and not args.get("aspectRatio"):
@@ -455,6 +505,17 @@ def _handler(args, **_):
             return _stop()
         if action in ("retake", "extend"):
             return _edit(action, args)
+        if action == "cq_status":
+            return _cq_status(args)
+        if action == "cq_motion":
+            for key in ("videoPath", "referenceImagePath"):
+                if not _input(args, key):
+                    return _out(error=f"{key} must be the absolute path of an existing file")
+            if not isinstance(args.get("prompt"), str) or not args["prompt"].strip():
+                return _out(error="prompt must describe the target scene and motion")
+            if not _outdir(args):
+                return _out(error="outputDir must be the absolute path of an existing folder")
+            return _cq_motion(args)
         if action == "motion_transfer":
             if not _input(args, "referenceImagePath"):
                 return _out(error="referenceImagePath must be the absolute path of an existing target image")

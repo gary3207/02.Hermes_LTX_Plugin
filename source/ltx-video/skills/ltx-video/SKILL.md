@@ -1,7 +1,7 @@
 ---
 name: ltx-video
 description: "Use when the user asks for a local video from a prompt, photo or video (LTX)."
-version: 0.8.0
+version: 0.9.0
 author: gary3207
 license: MIT
 ---
@@ -62,3 +62,8 @@ Every `generate` call also passes `outputDir` = the absolute path of the project
   standalone Motion Transfer; it does not copy exact frames or camera motion. If the backend reports the weights are
   missing, first use `action=download loraId=video-guide`.
 - These actions may return `status: running`: continue with `action=status` as in step 5.
+- **CQdesign Freeform** ("CQdesign으로 이 동작을 사진에 적용해줘"): use `action=cq_motion` with `videoPath`,
+  `referenceImagePath`, an English scene/motion `prompt`, and `outputDir`. It is a separate ComfyUI workflow, not
+  Video Guide Pose. No form; output is silent and fixed at 30 fps, up to 576 px on the long edge. Use a 0.3–10 s reference;
+  extra trailing frames may be removed to fit the model. Follow `running` with `action=cq_status` and the returned
+  `jobId`, then display the `media` line. ComfyUI stops automatically; do not call `stop` to end CQ.

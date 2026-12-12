@@ -182,6 +182,14 @@ the body motion in this clip.” `motion_transfer` requires `videoPath`, `refere
 generation form is needed. Use `download` with `loraId=video-guide` if the weights are missing. This guides body motion,
 not exact frames, camera motion, or subject identity.
 
+**CQdesign Freeform motion transfer.** Attach a short reference and a target photo and say “Use CQdesign Freeform.”
+`cq_motion` uses the same four inputs as Pose transfer. Check progress with `cq_status` and the returned `jobId`.
+This path uses a separate, preinstalled ComfyUI runtime at `cq_root` (`ComfyUI/` and `.venv/`), with the CQdesign
+LoRA, LTX 2.5 dev stack, Video Depth Anything, VideoHelperSuite, KJNodes, and ComfyUI-LTXVideo. It requires macOS
+with MPS, FFmpeg/FFprobe, and the local media lock and `lmc` memory guard. It does not download models at runtime.
+References must be 0.3–10 s. Output is silent 30 fps, up to 576 px on the long edge; up to seven trailing frames may
+be removed to fit the model. The CQ server exits automatically; `stop` is still for LTX Desktop only.
+
 ## Tool reference
 
 One tool, `ltx_video` (toolset `ltx_video`).
@@ -196,6 +204,8 @@ One tool, `ltx_video` (toolset `ltx_video`).
 | `extend` | Adds `duration` seconds to `videoPath` at `mode` = `end` / `start`. |
 | `ic_lora` | Transforms `videoPath` with catalog IC-LoRA `loraId`. Optional `controlValues`, `referenceImagePath`. |
 | `motion_transfer` | Transfers detected body motion in `videoPath` to the subject in `referenceImagePath` using Video Guide Pose. |
+| `cq_motion` | Starts CQdesign Freeform locally; returns a `jobId`. |
+| `cq_status` | Reads a CQ job by `jobId`; returns the video when complete. |
 | `loras` | Lists the IC-LoRA catalog (`id`, `name`, `description`, `input`, `downloaded`); with `loraId`, one entry in full. |
 | `download` | Downloads IC-LoRA `loraId` (see [Video-to-video](#video-to-video)). |
 
