@@ -1,6 +1,6 @@
 name: ltx-video
-version: 0.9.0
-description: Local LTX 2.5 video generation via LTX Desktop, plus CQdesign motion transfer via a local ComfyUI runtime. No cloud generation.
+version: 0.10.0
+description: Local LTX 2.5 generation, CQdesign Freeform and Wan2.2-Animate motion transfer. No cloud generation.
 author: gary3207
 license: MIT
 kind: standalone
@@ -28,6 +28,10 @@ config_schema:
     type: str
     default: "~/Hermes/Projects/02.Life/02.Hermes_LTX_Plugin/source/cq-motion-test"
     description: "Directory with the preinstalled CQdesign ComfyUI and .venv; used only by cq_motion"
+  wan_root:
+    type: str
+    default: "~/Hermes/Projects/02.Life/02.Hermes_LTX_Plugin/source/wan-runtime"
+    description: "Prepared Spielberg Apple MLX runtime, including .venv and local Wan-Animate weights"
   models_dir:
     type: str
     default: "~/Library/Application Support/LTXDesktop/models"

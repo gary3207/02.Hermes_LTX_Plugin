@@ -1,0 +1,20 @@
+diff --git a/engine/animate/pipeline.py b/engine/animate/pipeline.py
+--- a/engine/animate/pipeline.py
++++ b/engine/animate/pipeline.py
+@@ -114,7 +114,8 @@ class AnimatePipeline:
+         from engine.weights.loader import load_config
+         if self.cfg is None:
+             self.cfg, _ = load_config(self.mlx_dir)
+-        tok = AutoTokenizer.from_pretrained("google/umt5-xxl")
++        tok = AutoTokenizer.from_pretrained(str(self.mlx_dir.parent / "original/google/umt5-xxl"),
++                                            local_files_only=True)
+         t5 = load_t5_encoder(self.mlx_dir / "t5_encoder.safetensors", self.cfg)
+         ctx = encode_text(t5, tok, prompt, self.cfg.text_len)  # [text_len, dim] or list
+         mx.eval(ctx if isinstance(ctx, mx.array) else ctx[0])
+@@ -210,5 +211,6 @@ class AnimatePipeline:
+                 noise_pred = dit(latents, mx.array([t]), clip_fea, context, seq_len,
+                                  y, pose_lat, face_nhwc)
+                 latents = sched.step(noise_pred[None], t, latents[None]).squeeze(0)
++                mx.eval(latents)  # Bound the lazy graph and report completed, not queued, steps.
+                 if progress:
+                     progress(start_clip=start, step=i + 1, total_steps=params.steps)

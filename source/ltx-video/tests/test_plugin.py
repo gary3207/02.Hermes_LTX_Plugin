@@ -317,6 +317,28 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(self.run_tool(action='cq_status', jobId=r['jobId'])['status'], 'error')
         self.assertIn('error', self.run_tool(action='cq_status', jobId='../last'))
 
+    def test_wan_motion_uses_its_own_worker_and_status(self):
+        ref = self.clip.with_suffix('.png')
+        ref.write_bytes(b'png')
+        args = dict(videoPath=str(self.clip), referenceImagePath=str(ref), prompt='dancer', outputDir=str(self.out))
+        with unittest.mock.patch.object(plugin.subprocess, 'Popen') as launch:
+            self.assertIn('videoPath', self.run_tool(action='wan_motion', **{**args, 'videoPath': ''})['error'])
+            launch.assert_not_called()
+            r = self.run_tool(action='wan_motion', **args)
+        self.assertEqual(r['status'], 'running')
+        cmd = launch.call_args.args[0]
+        self.assertEqual(Path(cmd[-2]).name, 'wan_runner.py')
+        state = Path(cmd[-1])
+        self.assertEqual(state.name, f"wan-{r['jobId']}.json")
+        self.assertIn('error', self.run_tool(action='cq_status', jobId=r['jobId']))
+        self.assertIn('error', self.run_tool(action='wan_status', jobId='../last'))
+        self.assertEqual(self.run_tool(action='wan_status', jobId=r['jobId'])['status'], 'running')
+        output = self.out / 'wan.mp4'
+        output.write_bytes(b'video')
+        state.write_text(json.dumps({'status': 'complete', 'video_path': str(output)}))
+        self.assertEqual(self.run_tool(action='wan_status', jobId=r['jobId'])['media'], 'MEDIA:' + str(output))
+        self.assertEqual(STATE['paths'], [])
+
     def test_motion_transfer_forces_pose_and_moves_result(self):
         ref = self.clip.with_suffix(".png")
         ref.write_bytes(b"png")

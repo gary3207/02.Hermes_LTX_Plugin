@@ -185,6 +185,12 @@ VideoHelperSuite, KJNodes, ComfyUI-LTXVideo를 사용합니다. Mac MPS, FFmpeg/
 최대 576px이며, 모델 제약에 맞춰 마지막 최대 7프레임을 줄일 수 있습니다. CQ 서버는 자동으로 종료되며 `stop`은 기존
 LTX Desktop 전용입니다.
 
+**Wan2.2-Animate 동작 복사.** 사진과 0.6~5초 레퍼런스 영상을 첨부하고 “Wan-Animate로 적용해줘”라고 요청하세요.
+`wan_motion`은 Pose와 같은 네 입력을 받아 별도로 준비한 [Spielberg](https://github.com/dtellz/spielberg) MLX 환경
+(`wan_root`)을 사용합니다. 반환된 `jobId`로 `wan_status`를 조회하세요. 결과는 사진의 화면 비율에 가까운 무음 15fps 영상입니다.
+CQ와 같은 FFmpeg 및 메모리 가드를 사용하며 실행 시 서버나 파일 다운로드는 필요 없습니다.
+[Mac 설치 절차](source/wan-animate/README.md)를 참고하세요.
+
 ## 도구 레퍼런스
 
 도구는 `ltx_video` 하나입니다(toolset `ltx_video`).
@@ -201,6 +207,8 @@ LTX Desktop 전용입니다.
 | `motion_transfer` | Video Guide Pose로 `videoPath`의 인물 동작을 `referenceImagePath`의 대상에 적용합니다. |
 | `cq_motion` | 로컬 CQdesign Freeform 작업을 시작하고 `jobId`를 반환합니다. |
 | `cq_status` | `jobId`로 CQ 상태를 조회하고, 완료되면 영상 경로를 반환합니다. |
+| `wan_motion` | 로컬 Wan2.2-Animate 작업을 시작하고 `jobId`를 반환합니다. |
+| `wan_status` | `jobId`로 Wan 상태를 조회하고 완료되면 영상 경로를 반환합니다. |
 | `loras` | IC-LoRA 카탈로그(`id`, `name`, `description`, `input`, `downloaded`)를 나열합니다. `loraId`를 주면 그 항목 전체를 반환합니다. |
 | `download` | IC-LoRA `loraId`를 받습니다([비디오 → 비디오](#비디오--비디오) 참조). |
 

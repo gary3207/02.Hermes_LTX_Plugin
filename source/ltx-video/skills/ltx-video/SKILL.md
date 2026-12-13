@@ -1,7 +1,7 @@
 ---
 name: ltx-video
 description: "Use when the user asks for a local video from a prompt, photo or video (LTX)."
-version: 0.9.0
+version: 0.10.0
 author: gary3207
 license: MIT
 ---
@@ -67,3 +67,8 @@ Every `generate` call also passes `outputDir` = the absolute path of the project
   Video Guide Pose. No form; output is silent and fixed at 30 fps, up to 576 px on the long edge. Use a 0.3–10 s reference;
   extra trailing frames may be removed to fit the model. Follow `running` with `action=cq_status` and the returned
   `jobId`, then display the `media` line. ComfyUI stops automatically; do not call `stop` to end CQ.
+- **Wan2.2-Animate** ("Wan-Animate로 이 영상 동작을 사진에 적용해줘"): use `action=wan_motion` with the same
+  four inputs and no form. It uses its own offline MLX runtime for body pose and facial expressions. Use one
+  0.6–5 s reference with a visible body and face. Output is silent at 15 fps and follows the photo aspect ratio.
+  Use `action=wan_status` with the returned `jobId`, and display the `media` line on completion. Do not switch to
+  LTX or CQ if Wan is refused; report the error. Wan releases the media reservation on exit.

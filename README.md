@@ -190,6 +190,12 @@ with MPS, FFmpeg/FFprobe, and the local media lock and `lmc` memory guard. It do
 References must be 0.3–10 s. Output is silent 30 fps, up to 576 px on the long edge; up to seven trailing frames may
 be removed to fit the model. The CQ server exits automatically; `stop` is still for LTX Desktop only.
 
+**Wan2.2-Animate motion transfer.** Attach a photo and a 0.6–5 s driving clip and ask for Wan-Animate. `wan_motion`
+uses the same four inputs as Pose and runs a separately prepared [Spielberg](https://github.com/dtellz/spielberg)
+MLX runtime (`wan_root`). `wan_status` takes its `jobId`. Output is silent at 15 fps, with aspect ratio based on the
+photo. It needs the same FFmpeg and memory guards as CQ. It does not download files at runtime or run a server.
+See [the Mac installation procedure](source/wan-animate/README.md).
+
 ## Tool reference
 
 One tool, `ltx_video` (toolset `ltx_video`).
@@ -206,6 +212,8 @@ One tool, `ltx_video` (toolset `ltx_video`).
 | `motion_transfer` | Transfers detected body motion in `videoPath` to the subject in `referenceImagePath` using Video Guide Pose. |
 | `cq_motion` | Starts CQdesign Freeform locally; returns a `jobId`. |
 | `cq_status` | Reads a CQ job by `jobId`; returns the video when complete. |
+| `wan_motion` | Starts local Wan2.2-Animate and returns a `jobId`. |
+| `wan_status` | Reads a Wan job by `jobId` and returns its video when complete. |
 | `loras` | Lists the IC-LoRA catalog (`id`, `name`, `description`, `input`, `downloaded`); with `loraId`, one entry in full. |
 | `download` | Downloads IC-LoRA `loraId` (see [Video-to-video](#video-to-video)). |
 
