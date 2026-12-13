@@ -191,10 +191,10 @@ References must be 0.3–10 s. Output is silent 30 fps, up to 576 px on the long
 be removed to fit the model. The CQ server exits automatically; `stop` is still for LTX Desktop only.
 
 **Wan2.2-Animate motion transfer.** Attach a photo and a 0.6–5 s driving clip and ask for Wan-Animate. `wan_motion`
-uses the same four inputs as Pose and runs a separately prepared [Spielberg](https://github.com/dtellz/spielberg)
-MLX runtime (`wan_root`). `wan_status` takes its `jobId`. Output is silent at 15 fps, with aspect ratio based on the
-photo. It needs the same FFmpeg and memory guards as CQ. It does not download files at runtime or run a server.
-See [the Mac installation procedure](source/wan-animate/README.md).
+uses the same four inputs as Pose and runs Wan2.2-Animate Move in an isolated ComfyUI process on Mac GPU (MPS).
+`wan_status` takes its `jobId`. Output is silent at 15 fps and follows the photo aspect ratio. Wan reuses the
+ComfyUI installation at `cq_root`, with separate weights (`wan_models_dir`) and offline ONNX preprocessing from
+`wan_root`. It does not download files at runtime. See [the Mac setup](source/wan-animate/README.md).
 
 ## Tool reference
 

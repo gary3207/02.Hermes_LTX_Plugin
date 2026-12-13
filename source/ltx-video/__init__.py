@@ -16,6 +16,7 @@ DEFAULTS = {"url": "http://127.0.0.1:41954", "token_file": "~/.hermes/local-ai/l
             "backend_script": "", "wait_s": 360,
             "cq_root": "~/Hermes/Projects/02.Life/02.Hermes_LTX_Plugin/source/cq-motion-test",
             "wan_root": "~/Hermes/Projects/02.Life/02.Hermes_LTX_Plugin/source/wan-runtime",
+            "wan_models_dir": "~/Hermes/Projects/02.Life/02.Hermes_LTX_Plugin/source/wan-comfy-test/weights/split_files",
             "models_dir": "~/Library/Application Support/LTXDesktop/models",
             "default_resolution": "540p", "default_duration": 5, "default_aspect_ratio": "16:9",
             "default_fps": 24, "default_audio": True}
@@ -58,7 +59,7 @@ SCHEMA = {
         "For CQdesign Freeform use action=cq_motion with the same four inputs. It uses a separate local "
         "ComfyUI runtime, emits silent 30 fps video, and accepts short references (0.3–10 seconds). "
         "Call action=cq_status with its jobId until complete. The CQ server shuts down after the job. "
-        "For Wan2.2-Animate on local MLX, use action=wan_motion with the same four inputs and poll wan_status "
+        "For Wan2.2-Animate on local ComfyUI (Mac GPU/MPS), use action=wan_motion with the same four inputs and poll wan_status "
         "with its jobId. It follows body motion and facial expressions, emits silent 15 fps video, "
         "and accepts 0.6–5 second clips; it does not start LTX Desktop or use the generation form. "
         "action=loras lists the IC-LoRAs (with "
@@ -457,6 +458,8 @@ def _motion_job(engine, args):
     fields = ("videoPath", "referenceImagePath", "prompt", "outputDir")
     root_key = f"{engine}_root"
     data = {"status": "running", "jobId": job_id, "args": {k: args[k] for k in fields}, root_key: _cfg(root_key)}
+    if engine == "wan":
+        data.update(cq_root=_cfg("cq_root"), wan_models_dir=_cfg("wan_models_dir"))
     fd = os.open(state, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump(data, f)
@@ -487,7 +490,7 @@ def _motion_status(engine, args):
             return _out(status="error", jobId=job, error=f"{engine.upper()} worker did not report a result", log=str(state.with_suffix(".log")))
     except (OSError, ValueError):
         return _out(error=f"{engine.upper()} job not found or unreadable", jobId=job)
-    result = {k: v for k, v in data.items() if k not in ("args", f"{engine}_root")}
+    result = {k: v for k, v in data.items() if k not in ("args", "cq_root", "wan_root", "wan_models_dir")}
     if result.get("status") == "complete":
         if not Path(result["video_path"]).is_file():
             return _out(status="error", jobId=job, error=f"{engine.upper()} output file no longer exists")

@@ -1,5 +1,5 @@
 name: ltx-video
-version: 0.10.0
+version: 0.11.0
 description: Local LTX 2.5 generation, CQdesign Freeform and Wan2.2-Animate motion transfer. No cloud generation.
 author: gary3207
 license: MIT
@@ -27,11 +27,15 @@ config_schema:
   cq_root:
     type: str
     default: "~/Hermes/Projects/02.Life/02.Hermes_LTX_Plugin/source/cq-motion-test"
-    description: "Directory with the preinstalled CQdesign ComfyUI and .venv; used only by cq_motion"
+    description: "Directory with the preinstalled CQdesign ComfyUI and .venv; used by cq_motion and wan_motion"
   wan_root:
     type: str
     default: "~/Hermes/Projects/02.Life/02.Hermes_LTX_Plugin/source/wan-runtime"
-    description: "Prepared Spielberg Apple MLX runtime, including .venv and local Wan-Animate weights"
+    description: "Local Wan preprocessing code, its .venv and original ONNX pose/face weights; no MLX renderer"
+  wan_models_dir:
+    type: str
+    default: "~/Hermes/Projects/02.Life/02.Hermes_LTX_Plugin/source/wan-comfy-test/weights/split_files"
+    description: "Local model folders for the Wan ComfyUI workflow"
   models_dir:
     type: str
     default: "~/Library/Application Support/LTXDesktop/models"

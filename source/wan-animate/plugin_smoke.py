@@ -30,7 +30,7 @@ while response['status'] == 'running' and time.monotonic() < deadline:
 log = state/'ltx-video'/f'wan-{job}.log'
 print(log.read_text(errors='replace'), flush=True)
 print(json.dumps(response, ensure_ascii=False), flush=True)
-assert response['status'] == 'complete', response
+assert response['status'] == 'complete' and response['backend'] == 'comfyui-mps', response
 result = Path(response['video_path'])
 assert result.parent == project and response['media'] == f'MEDIA:{result}'
 subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-i', str(result), '-f', 'null', '-'], check=True)

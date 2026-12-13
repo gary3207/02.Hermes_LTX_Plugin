@@ -186,9 +186,9 @@ VideoHelperSuite, KJNodes, ComfyUI-LTXVideo를 사용합니다. Mac MPS, FFmpeg/
 LTX Desktop 전용입니다.
 
 **Wan2.2-Animate 동작 복사.** 사진과 0.6~5초 레퍼런스 영상을 첨부하고 “Wan-Animate로 적용해줘”라고 요청하세요.
-`wan_motion`은 Pose와 같은 네 입력을 받아 별도로 준비한 [Spielberg](https://github.com/dtellz/spielberg) MLX 환경
-(`wan_root`)을 사용합니다. 반환된 `jobId`로 `wan_status`를 조회하세요. 결과는 사진의 화면 비율에 가까운 무음 15fps 영상입니다.
-CQ와 같은 FFmpeg 및 메모리 가드를 사용하며 실행 시 서버나 파일 다운로드는 필요 없습니다.
+`wan_motion`은 Pose와 같은 네 입력을 받아 분리된 ComfyUI 프로세스에서 Wan2.2-Animate Move를 Mac GPU(MPS)로 실행합니다.
+반환된 `jobId`로 `wan_status`를 조회하세요. 결과는 사진의 화면 비율에 가까운 무음 15fps 영상입니다.
+ComfyUI 설치(`cq_root`)는 재사용하되 Wan 가중치(`wan_models_dir`)와 ONNX 전처리(`wan_root`)는 분리됩니다. 실행 중 외부로 업로드하거나 가중치를 다운로드하지 않습니다.
 [Mac 설치 절차](source/wan-animate/README.md)를 참고하세요.
 
 ## 도구 레퍼런스

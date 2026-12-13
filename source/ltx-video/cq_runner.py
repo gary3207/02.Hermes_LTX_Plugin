@@ -85,7 +85,8 @@ def request(base, path, body=None):
         raise RuntimeError(f'ComfyUI {path}: HTTP {exc.code}: {exc.read(2048).decode(errors="replace")}') from exc
 
 
-def render(comfy, python, work, graph, log):
+def render(comfy, python, work, graph, log, *, models=None, output_node='28'):
+    label = 'Wan' if models is not None else 'CQ'
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
@@ -98,11 +99,14 @@ def render(comfy, python, work, graph, log):
            'main.py', '--listen', '127.0.0.1', '--port', str(port), '--disable-auto-launch', '--offline',
            '--input-directory', str(work/'input'), '--output-directory', str(output),
            '--temp-directory', str(work/'temp'), '--user-directory', str(work/'user')]
+    if models is not None:
+        cmd += ['--base-directory', str(work), '--models-directory', str(models), '--disable-all-custom-nodes',
+                '--disable-metadata', '--bf16-unet', '--use-pytorch-cross-attention']
     proc = subprocess.Popen(cmd, cwd=comfy, stdin=subprocess.DEVNULL, start_new_session=True)
     try:
         for _ in range(90):
             if proc.poll() is not None:
-                raise RuntimeError(f'CQ ComfyUI could not start (exit {proc.returncode}); check {log}')
+                raise RuntimeError(f'{label} ComfyUI could not start (exit {proc.returncode}); check {log}')
             try:
                 stats = request(base, '/system_stats')
             except urllib.error.URLError:
@@ -112,31 +116,31 @@ def render(comfy, python, work, graph, log):
             listeners = subprocess.run(['/usr/sbin/lsof', '-nP', '-t', '-iTCP:' + str(port), '-sTCP:LISTEN'],
                                        capture_output=True, text=True, timeout=5).stdout.split()
             if len(listeners) != 1 or os.getpgid(int(listeners[0])) != proc.pid:
-                raise RuntimeError('CQ ComfyUI port is not owned by this job')
+                raise RuntimeError(f'{label} ComfyUI port is not owned by this job')
             if not any(d.get('type') == 'mps' for d in stats.get('devices', [])):
-                raise RuntimeError('CQ ComfyUI did not start with Apple MPS')
+                raise RuntimeError(f'{label} ComfyUI did not start with Apple MPS')
             break
         else:
-            raise TimeoutError('CQ ComfyUI startup timed out')
+            raise TimeoutError(f'{label} ComfyUI startup timed out')
         prompt_id = request(base, '/prompt', {'prompt': graph})['prompt_id']
         deadline = time.monotonic() + JOB_TIMEOUT
         while time.monotonic() < deadline:
             if proc.poll() is not None:
-                raise RuntimeError(f'CQ ComfyUI exited during generation ({proc.returncode})')
+                raise RuntimeError(f'{label} ComfyUI exited during generation ({proc.returncode})')
             history = request(base, '/history/' + prompt_id).get(prompt_id)
             if history:
                 status = history['status']
                 if status.get('status_str') != 'success':
                     detail = next((v.get('exception_message') for t, v in status.get('messages', [])
                                    if t == 'execution_error'), None)
-                    raise RuntimeError(f'CQ generation failed: {detail or status.get("status_str")}')
-                result = history['outputs']['28']['images'][0]
+                    raise RuntimeError(f'{label} generation failed: {detail or status.get("status_str")}')
+                result = history['outputs'][output_node]['images'][0]
                 source = (output / result.get('subfolder', '') / result['filename']).resolve(strict=True)
                 if not source.is_relative_to(output) or source.suffix.lower() != '.mp4' or not source.is_file():
-                    raise RuntimeError('CQ returned an invalid output path')
+                    raise RuntimeError(f'{label} returned an invalid output path')
                 return source
             time.sleep(3)
-        raise TimeoutError('CQ generation timed out')
+        raise TimeoutError(f'{label} generation timed out')
     finally:
         try:
             os.killpg(proc.pid, signal.SIGTERM)
