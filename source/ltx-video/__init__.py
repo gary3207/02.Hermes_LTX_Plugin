@@ -14,9 +14,9 @@ from pathlib import Path
 
 DEFAULTS = {"url": "http://127.0.0.1:41954", "token_file": "~/.hermes/local-ai/ltx-token",
             "backend_script": "", "wait_s": 360,
-            "cq_root": "~/Hermes/Projects/02.Life/02.Hermes_LTX_Plugin/source/cq-motion-test",
-            "wan_root": "~/Hermes/Projects/02.Life/02.Hermes_LTX_Plugin/source/wan-runtime",
-            "wan_models_dir": "~/Hermes/Projects/02.Life/02.Hermes_LTX_Plugin/source/wan-comfy-test/weights/split_files",
+            "cq_root": "~/Hermes/Projects/00.Agent/00.Hermes_LTX_Plugin/source/cq-motion-test",
+            "wan_root": "~/Hermes/Projects/00.Agent/00.Hermes_LTX_Plugin/source/wan-runtime",
+            "wan_models_dir": "~/Hermes/Projects/00.Agent/00.Hermes_LTX_Plugin/source/wan-comfy-test/weights/split_files",
             "models_dir": "~/Library/Application Support/LTXDesktop/models",
             "default_resolution": "540p", "default_duration": 5, "default_aspect_ratio": "16:9",
             "default_fps": 24, "default_audio": True}

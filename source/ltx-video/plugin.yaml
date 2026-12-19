@@ -26,15 +26,15 @@ config_schema:
     description: "Seconds generate waits before returning status=running (Hermes' tool deadline is 420s)"
   cq_root:
     type: str
-    default: "~/Hermes/Projects/02.Life/02.Hermes_LTX_Plugin/source/cq-motion-test"
+    default: "~/Hermes/Projects/00.Agent/00.Hermes_LTX_Plugin/source/cq-motion-test"
     description: "Directory with the preinstalled CQdesign ComfyUI and .venv; used by cq_motion and wan_motion"
   wan_root:
     type: str
-    default: "~/Hermes/Projects/02.Life/02.Hermes_LTX_Plugin/source/wan-runtime"
+    default: "~/Hermes/Projects/00.Agent/00.Hermes_LTX_Plugin/source/wan-runtime"
     description: "Local Wan preprocessing code, its .venv and original ONNX pose/face weights; no MLX renderer"
   wan_models_dir:
     type: str
-    default: "~/Hermes/Projects/02.Life/02.Hermes_LTX_Plugin/source/wan-comfy-test/weights/split_files"
+    default: "~/Hermes/Projects/00.Agent/00.Hermes_LTX_Plugin/source/wan-comfy-test/weights/split_files"
     description: "Local model folders for the Wan ComfyUI workflow"
   models_dir:
     type: str

@@ -1,4 +1,4 @@
-# 02.Hermes_LTX_Plugin
+# 00.Hermes_LTX_Plugin
 
 **English** · [한국어](README.ko.md)
 
@@ -101,8 +101,8 @@ Always start the backend with `.venv/bin/python`, never with a bare `python`.
 ## Step 3 – Install the plugin
 
 ```bash
-git clone https://github.com/gary3207/02.Hermes_LTX_Plugin.git
-cd 02.Hermes_LTX_Plugin
+git clone https://github.com/gary3207/00.Hermes_LTX_Plugin.git
+cd 00.Hermes_LTX_Plugin
 rsync -a --exclude tests --exclude __pycache__ source/ltx-video/ ~/.hermes/plugins/ltx-video/
 hermes plugins enable ltx-video
 hermes config set plugins.entries.ltx-video.settings.backend_script /absolute/path/to/ltx-backend.sh
